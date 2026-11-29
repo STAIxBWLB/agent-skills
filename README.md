@@ -9,6 +9,21 @@ publishes a signed, immutable bundle to the rolling
 prerelease; running apps discover it, verify the signature, and update
 without an app release.
 
+## askill CLI (`@staix/agent-skills`, in progress, #179)
+
+The repository is also the Bun package `@staix/agent-skills` with the
+`askill` command. Current commands:
+
+- `askill manifest --json`: family capability manifest
+- `askill capabilities --json`: federation contract; targets come from the
+  installed `@staix/agent-hosts` `SKILL_HOSTS`
+- `askill list [--json]`: skills discovered from `manifest.json`
+- `askill resolve <name> [--json]`: `SKILL.md` path, directory, source, and
+  `envPath` (`$AGENTHUB_HOME/skills/env/current` when present)
+
+Run `pnpm install` then `bun run check` (TypeScript, `bun test`,
+`make skills-verify`).
+
 ## Layout (bundle root = repo root)
 
 - `skills/<name>/SKILL.md` — the skills themselves (the list is `manifest.json`)
