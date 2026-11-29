@@ -22,14 +22,26 @@ interface BundleManifest {
 const FIX = "; run `make skills-verify` in the package root, or reinstall @staix/agent-skills";
 
 export function loadCatalog(root: string): Catalog {
-  const manifest: BundleManifest = JSON.parse(readFileSync(resolve(root, "manifest.json"), "utf8"));
+  const manifestPath = resolve(root, "manifest.json");
+  let manifest: BundleManifest;
+  try {
+    manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+  } catch (error) {
+    throw new Error(`Cannot read ${manifestPath}: ${(error as Error).message}${FIX}`);
+  }
   const skills = manifest.skills.map(({ name, path, tags }): CatalogSkill => {
-    const skillMd = realpathSync(resolve(root, path, "SKILL.md"));
-    const text = readFileSync(skillMd, "utf8");
-    const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(text)?.[1];
-    if (frontmatter === undefined) throw new Error(`Missing frontmatter in ${skillMd}${FIX}`);
-
-    const metadata = Bun.YAML.parse(frontmatter) as { name?: unknown; description?: unknown } | null;
+    const listed = resolve(root, path, "SKILL.md");
+    let skillMd: string;
+    let metadata: { name?: unknown; description?: unknown } | null;
+    try {
+      skillMd = realpathSync(listed);
+      const text = readFileSync(skillMd, "utf8");
+      const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(text)?.[1];
+      if (frontmatter === undefined) throw new Error("missing frontmatter");
+      metadata = Bun.YAML.parse(frontmatter) as typeof metadata;
+    } catch (error) {
+      throw new Error(`Cannot read ${listed}: ${(error as Error).message}${FIX}`);
+    }
     if (metadata?.name !== name) {
       throw new Error(`Invalid name in ${skillMd}: frontmatter name does not match manifest.json "${name}"${FIX}`);
     }

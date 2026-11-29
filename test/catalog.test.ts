@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { loadCatalog, resolveSkill } from "../src/index.ts";
@@ -17,6 +17,30 @@ describe("loadCatalog", () => {
       expect(skill.installable).toBe(true);
     }
   });
+});
+
+describe("loadCatalog errors name the file and the next step", () => {
+  const cases: Array<[string, (dir: string) => void, string]> = [
+    ["missing manifest.json", () => {}, "manifest.json"],
+    ["missing SKILL.md", (dir) => writeFileSync(join(dir, "manifest.json"), JSON.stringify({ skills: [{ name: "a", path: "skills/a", tags: [] }] })), join("skills", "a", "SKILL.md")],
+    ["broken YAML frontmatter", (dir) => {
+      writeFileSync(join(dir, "manifest.json"), JSON.stringify({ skills: [{ name: "a", path: "skills/a", tags: [] }] }));
+      mkdirSync(join(dir, "skills", "a"), { recursive: true });
+      writeFileSync(join(dir, "skills", "a", "SKILL.md"), "---\nname: [a\n---\n");
+    }, join("skills", "a", "SKILL.md")],
+  ];
+  for (const [label, setup, path] of cases) {
+    test(label, () => {
+      const dir = mkdtempSync(join(tmpdir(), "askill-bad-"));
+      try {
+        setup(dir);
+        expect(() => loadCatalog(dir)).toThrow(path);
+        expect(() => loadCatalog(dir)).toThrow("make skills-verify");
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+  }
 });
 
 describe("resolveSkill", () => {
@@ -38,6 +62,7 @@ describe("resolveSkill", () => {
     } finally {
       if (prev === undefined) delete process.env.AGENTHUB_HOME;
       else process.env.AGENTHUB_HOME = prev;
+      rmSync(home, { recursive: true, force: true });
     }
   });
 });

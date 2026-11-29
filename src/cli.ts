@@ -35,7 +35,7 @@ export async function main(argv: string[]): Promise<number> {
       },
     });
   } catch (error) {
-    return fail(jsonRequested, "usage", (error as Error).message, EXIT.usage);
+    return fail(jsonRequested, "usage", `${(error as Error).message.split(". ")[0]}. ${USAGE}`, EXIT.usage);
   }
 
   const { values: { json = false, help }, positionals: [command, ...args] } = parsed;
