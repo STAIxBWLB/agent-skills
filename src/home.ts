@@ -1,4 +1,4 @@
-import { chmodSync, closeSync, linkSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync, writeSync } from "node:fs";
+import { chmodSync, closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -81,8 +81,12 @@ function alive(pid: number): boolean {
 const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 /**
- * Run `work` holding an exclusive lock file (`O_EXCL`, holder pid inside). A lock left by a dead
- * process is taken over; a live holder is waited for up to `timeoutMs`, then refused as `lock_held`.
+ * Run `work` holding an exclusive lock file (created with `O_EXCL`, holder pid inside).
+ *
+ * A live holder is waited for up to `timeoutMs`. A lock whose holder is gone is never taken over
+ * automatically: any rename-or-unlink takeover races with another contender acquiring the path.
+ * It is refused as `lock_held` with the holder pid, so a person removes it after checking. Release
+ * unlinks the path only while it is still the file this call created (same device and inode).
  */
 export function withLock<T>(lockFile: string, work: () => T, timeoutMs = 600_000): T {
   mkdirSync(dirname(lockFile), { recursive: true, mode: 0o700 });
@@ -90,17 +94,24 @@ export function withLock<T>(lockFile: string, work: () => T, timeoutMs = 600_000
   for (;;) {
     let fd: number | undefined;
     try {
-      fd = openSync(lockFile, "wx", 0o600);
+      fd = openSync(lockFile, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
     }
     if (fd !== undefined) {
+      const mine = fstatSync(fd);
       try {
         writeSync(fd, `${process.pid}\n`);
-        closeSync(fd);
         return work();
       } finally {
-        rmSync(lockFile, { force: true });
+        try {
+          const named = lstatSync(lockFile);
+          if (named.dev === mine.dev && named.ino === mine.ino) unlinkSync(lockFile);
+        } catch {
+          // Already gone; nothing of ours to release.
+        } finally {
+          closeSync(fd);
+        }
       }
     }
     let holder = Number.NaN;
@@ -109,27 +120,10 @@ export function withLock<T>(lockFile: string, work: () => T, timeoutMs = 600_000
     } catch {
       continue; // released between open and read
     }
-    if (Number.isInteger(holder) && !alive(holder)) {
-      // Take a dead holder's lock over without deleting a fresh one: move it aside, and if it
-      // turns out to be someone else's live lock, put it back with link(2), which never clobbers.
-      const aside = `${lockFile}.${randomUUID()}.stale`;
-      try {
-        renameSync(lockFile, aside);
-      } catch {
-        continue;
-      }
-      if (Number.parseInt(readFileSync(aside, "utf8"), 10) !== holder) {
-        try {
-          linkSync(aside, lockFile);
-        } catch {
-          // Another process already holds a newer lock; the moved one is gone either way.
-        }
-      }
-      rmSync(aside, { force: true });
-      continue;
-    }
-    if (Date.now() > deadline) {
-      throw new AskillError("lock_held", `${lockFile} is held by process ${Number.isNaN(holder) ? "(starting)" : holder}; wait for it to finish, or remove the file if that process is gone`);
+    const stale = Number.isInteger(holder) && !alive(holder);
+    if (stale || Date.now() > deadline) {
+      const who = Number.isInteger(holder) ? `process ${holder}${stale ? ", which is no longer running" : ""}` : "a starting process";
+      throw new AskillError("lock_held", `${lockFile} is held by ${who}; once no askill run is active, remove that file and retry`, `rm ${shellQuote(lockFile)}`);
     }
     sleep(50);
   }

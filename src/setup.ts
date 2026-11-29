@@ -129,7 +129,8 @@ export function rowNext(row: Pick<SetupRow, "host" | "name" | "code">): string |
     case "file-changed":
     case "pending-operation": return again;
     case "profile-root-changed": return `${again} --retarget`;
-    case "lock-held": return `${again} --apply`;
+    case "lock-held":
+    case "lock_held": return `${again} --apply`;
     case "io_error":
     case "io-error": return "askill doctor";
     default: return undefined;
@@ -167,17 +168,29 @@ function ownedActive(home: string, name: string, ledger: Record<string, string>)
   return stat.isSymbolicLink() && ledger[name] !== undefined && readlinkSync(path) === ledger[name];
 }
 
+/** Caller must hold the setup lock (`withSetupLock`). */
 function updateActive(home: string, change: (ledger: Record<string, string>) => void): void {
-  withLock(join(home, ".active.lock"), () => {
-    const ledger = activeLedger(home);
-    change(ledger);
-    writeAtomic(join(home, "active.json"), JSON.stringify(ledger, null, 2) + "\n");
-  });
+  const ledger = activeLedger(home);
+  change(ledger);
+  writeAtomic(join(home, "active.json"), JSON.stringify(ledger, null, 2) + "\n");
+}
+
+/**
+ * One lock per skills home for a whole apply or undo: every receipt change and the `active/`
+ * reconciliation that follows it happen together, so an overlapping run never sees a receipt
+ * without its active link or the reverse.
+ */
+function withSetupLock<T>(home: string, work: () => T): T {
+  ensureHome(home);
+  return withLock(join(home, ".setup.lock"), work);
 }
 
 /** Apply a preview: link each planned skill through @staix/agent-hosts and refresh `active/<name>`. */
 export function applySetup(preview: SetupPlan, home: string): SetupResult {
-  ensureHome(home);
+  return withSetupLock(home, () => applyLocked(preview, home));
+}
+
+function applyLocked(preview: SetupPlan, home: string): SetupResult {
   ensureHome(homePaths(home).receipts);
   const rows = preview.rows.filter((row) => row.change === "refused");
   for (const { row, plan, skill } of preview.plans) {
@@ -231,6 +244,11 @@ export function readReceipts(home: string, hosts: SkillHostId[] = skillHosts()):
 export function undoSetup(options: Omit<SetupOptions, "catalog" | "retarget">): SetupResult {
   const hosts = selectHosts(options.target);
   const root = options.root === undefined ? undefined : checkRoot(options.root, hosts);
+  if (!existsSync(options.home)) return { mode: "undo", rows: [] };
+  return withSetupLock(options.home, () => undoLocked(options, hosts, root));
+}
+
+function undoLocked(options: Omit<SetupOptions, "catalog" | "retarget">, hosts: SkillHostId[], root: string | undefined): SetupResult {
   const receiptDir = homePaths(options.home).receipts;
   const rows: SetupRow[] = [];
   const undone = new Set<string>();
@@ -250,7 +268,7 @@ export function undoSetup(options: Omit<SetupOptions, "catalog" | "retarget">): 
   // Only names undone in this run, with no receipt left on any host, lose their active link.
   const remaining = new Set(readReceipts(options.home).map((receipt) => receipt.name));
   const drop = [...undone].filter((name) => !remaining.has(name));
-  if (drop.length && existsSync(options.home)) {
+  if (drop.length) {
     updateActive(options.home, (ledger) => {
       for (const name of drop) {
         if (ownedActive(options.home, name, ledger) === true) rmSync(join(homePaths(options.home).active, name));

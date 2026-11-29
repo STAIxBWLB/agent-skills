@@ -136,4 +136,28 @@ describe("askill setup", () => {
     expect(r.rows[0]!.code).toBe("profile-root-changed");
     expect(r.rows[0]!.next).toBe("askill setup claude --skills yunmun --retarget");
   });
+
+  test("overlapping apply and undo runs keep each receipt and its active link together", async () => {
+    const script = join(box.base, "race.ts");
+    writeFileSync(script, `
+import { activeCatalog, applySetup, planSetup, undoSetup } from ${JSON.stringify(join(repoRoot, "src", "index.ts"))};
+const env = ${JSON.stringify(box.env)};
+const home = ${JSON.stringify(box.skills)};
+const mode = process.argv[2];
+for (let i = 0; i < 6; i++) {
+  if (mode === "apply") {
+    applySetup(planSetup({ target: "claude", catalog: activeCatalog(${JSON.stringify(repoRoot)}, home), home, env, skills: ["yunmun"] }), home);
+  } else {
+    undoSetup({ target: "claude", home, env });
+  }
+}
+`);
+    const procs = ["apply", "undo", "apply", "undo"].map((mode) => Bun.spawn(["bun", script, mode], { stderr: "pipe" }));
+    await Promise.all(procs.map((p) => p.exited));
+    const receipt = readdirSync(join(box.skills, "receipts")).filter((f) => f.endsWith(".json")).length > 0;
+    const active = existsSync(join(box.skills, "active", "yunmun"));
+    const host = existsSync(join(box.claudeRoot, "yunmun"));
+    expect(active).toBe(receipt);
+    expect(host).toBe(receipt);
+  });
 });
