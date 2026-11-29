@@ -12,17 +12,28 @@ without an app release.
 ## askill CLI (`@staix/agent-skills`, in progress, #179)
 
 The repository is also the Bun package `@staix/agent-skills` with the
-`askill` command. Current commands:
+`askill` command. State lives under `$AGENTHUB_HOME/skills/` (default
+`~/.agenthub/skills/`, mode 0700); askill never writes `~/.maru`.
 
-- `askill manifest --json`: family capability manifest
-- `askill capabilities --json`: federation contract; targets come from the
-  installed `@staix/agent-hosts` `SKILL_HOSTS`
-- `askill list [--json]`: skills discovered from `manifest.json`
-- `askill resolve <name> [--json]`: `SKILL.md` path, directory, source, and
-  `envPath` (`$AGENTHUB_HOME/skills/env/current` when present)
+- `askill manifest|capabilities --json`: family manifest and federation
+  contract (targets come from `@staix/agent-hosts` `SKILL_HOSTS`)
+- `askill list [--json]`, `askill resolve <name> [--json]`: discovered
+  skills, and one skill's `SKILL.md`, owner source and `envPath`
+- `askill source add <id> <path> [--tier core-override|private|local]
+  [--apply]`, `source list|remove|dirty`: linked checkouts; a
+  `core-override` checkout replaces the bundled skills so edits show live
+- `askill setup <host|all> [--skills <csv>] [--apply|--undo]`: preview,
+  link or unlink skills in host skill roots through `@staix/agent-hosts`;
+  tool-owned (`.vmem-skill.json`, `.ahub-skill.json`) and foreign entries
+  are left alone, and a name offered by two sources is refused
+- `askill env check|sync [--apply]`: build `envs/default/` into
+  `env/<hash>/` and flip `env/current`
+- `askill doctor [--json]`: links, receipts, duplicates, dirty sources,
+  the `vmem` floor and env readiness; exits 1 on a failure
 
-Run `pnpm install` then `bun run check` (TypeScript, `bun test`,
-`make skills-verify`).
+Commands that write preview by default and write only with `--apply`.
+Run `askill help <command>` for flags. Run `pnpm install` then
+`bun run check` (TypeScript, `bun test`, `make skills-verify`).
 
 ## Layout (bundle root = repo root)
 

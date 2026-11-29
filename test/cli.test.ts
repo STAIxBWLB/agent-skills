@@ -18,7 +18,7 @@ test("manifest --json", () => {
   expect(r.code).toBe(0);
   const data = JSON.parse(r.out);
   expect(data.name).toBe("@staix/agent-skills");
-  expect(data.commands).toEqual(["manifest", "capabilities", "list", "resolve"]);
+  expect(data.commands).toEqual(["manifest", "capabilities", "list", "resolve", "source", "setup", "env", "doctor"]);
 });
 
 test("capabilities --json takes targets from SKILL_HOSTS", () => {
@@ -62,4 +62,34 @@ test("bad option is a usage error with askill usage", () => {
   expect(err.code).toBe("usage");
   expect(err.message).toContain("Usage: askill");
   expect(err.message).not.toContain("--'");
+});
+
+test("help lists commands and points at help <command>", () => {
+  for (const args of [["help"], ["--help"], []]) {
+    const r = run(...args);
+    expect(r.code).toBe(0);
+    for (const command of ["manifest", "list", "resolve", "source", "setup", "env", "doctor"]) expect(r.out).toContain(command);
+    expect(r.out).toContain("Run 'askill help <command>' for details.");
+  }
+  const one = run("help", "setup");
+  expect(one.code).toBe(0);
+  expect(one.out).toContain("--undo");
+  expect(one.out).toContain("--color");
+  expect(run("help", "nope").code).toBe(2);
+});
+
+test("argument-count usage errors name the cause", () => {
+  const missing = JSON.parse(run("resolve", "--json").err);
+  expect(missing.message).toContain("got 0 argument(s)");
+  expect(missing.message).toContain("Run 'askill help resolve'");
+  const extra = JSON.parse(run("list", "x", "y", "--json").err);
+  expect(extra.message).toContain("got extra: x y");
+});
+
+test("--color never and NO_COLOR emit no ESC; --color always does; bad value is usage", () => {
+  expect(run("manifest", "--color", "never").out).not.toContain("\x1b");
+  expect(run("manifest").out).not.toContain("\x1b");
+  expect(run("manifest", "--color", "always").out).toContain("\x1b[");
+  expect(run("manifest", "--color", "always", "--json").out).not.toContain("\x1b");
+  expect(run("manifest", "--color", "sometimes").code).toBe(2);
 });

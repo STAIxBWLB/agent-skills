@@ -22,6 +22,7 @@ describe("loadCatalog", () => {
 describe("loadCatalog errors name the file and the next step", () => {
   const cases: Array<[string, (dir: string) => void, string]> = [
     ["missing manifest.json", () => {}, "manifest.json"],
+    ["manifest.json without a skills array", (dir) => writeFileSync(join(dir, "manifest.json"), "{}"), "manifest.json"],
     ["missing SKILL.md", (dir) => writeFileSync(join(dir, "manifest.json"), JSON.stringify({ skills: [{ name: "a", path: "skills/a", tags: [] }] })), join("skills", "a", "SKILL.md")],
     ["broken YAML frontmatter", (dir) => {
       writeFileSync(join(dir, "manifest.json"), JSON.stringify({ skills: [{ name: "a", path: "skills/a", tags: [] }] }));
