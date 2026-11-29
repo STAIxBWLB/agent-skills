@@ -174,12 +174,33 @@ settings:
 importers:
 
   .:
+    dependencies:
+      '@staix/agent-hosts':
+        specifier: ^0.3.0
+        version: 0.3.0
+      '@staix/cli-output':
+        specifier: ^0.1.4
+        version: 0.1.4
     devDependencies:
       '@tauri-apps/cli':
         specifier: ^2.10.0
         version: 2.11.4
+      '@types/bun':
+        specifier: 1.4.4
+        version: 1.4.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
 
 packages:
+
+  '@staix/agent-hosts@0.3.0':
+    resolution: {integrity: sha512-naku23ceO7MzcbzFcdk0f6YmC9pUk457Kh/p36pjdm6hYlRKEQpq/lbKsFRZXkc9SMHh2veOqgvOFVP0NbvMIw==}
+    engines: {bun: '>=1.4.4'}
+
+  '@staix/cli-output@0.1.4':
+    resolution: {integrity: sha512-2Ko8ReyjGwYHJMwuBnql5Zbhn6pWQLdw01rJjCT/jn1N0OTU8dTTwhhhF+tHjeOWhm0aJhOXEL8Qm74E0LGR5g==}
+    engines: {bun: '>=1.4.2'}
 
   '@tauri-apps/cli-darwin-arm64@2.11.4':
     resolution: {integrity: sha512-1ryOF3ZhpZ/nemHV5zVwBQBz9jDGKmKPvWPADOhc83ig0P4bMc2iER4NbC6r9sjeIZ6RVQ4g3RZIYvezhcl4TQ==}
@@ -257,7 +278,31 @@ packages:
     engines: {node: '>= 10'}
     hasBin: true
 
+  '@types/bun@1.4.4':
+    resolution: {integrity: sha512-9wkRDXUXK124pEnAutE6n/l18j+i9GC5IAHK8TmX/2nlySETmky0OU6yL5U8pW1AoKh++AN9auDCr647BfurjQ==}
+
+  '@types/node@26.6.11':
+    resolution: {integrity: sha512-uUyQ2XLEz+EXh34lmS3GhKrkqn/8FU7KUiKRpk347At2bmnMVWss45yz8b4FG/tUtmV1tV/+TVkITItPROyeeQ==}
+
+  bun-types@1.4.4:
+    resolution: {integrity: sha512-yjrJh5oGX7mMPKGd19YXyIjmEuj4G4zNC30bs7PM9Az7NQ3ndF3j6hbeRdvJTRQEhJ/FYQwW0a2moweEi2hMxQ==}
+
+  typescript@5.9.3:
+    resolution: {integrity: sha512-jl1vZzPDinLr9eUt3J/t7V6FgNEw9QjvBPdysz9KfQDD41fQrC2Y4vKQdiaUpFT4bXlb1RHhLpp8wtm6M5TgSw==}
+    engines: {node: '>=14.17'}
+    hasBin: true
+
+  undici-types@8.14.0:
+    resolution: {integrity: sha512-adaTpowOLjSeKhwA1+gEN/F8Bw/wmKH7Csw+01zmDB1TAYJ+COEn/Cfb9RXSUdssbZOdPBRvI6wOubXyzbiotQ==}
+
+  undici-types@8.9.0:
+    resolution: {integrity: sha512-KTDyRTYX8sWmKXAikPHHSyc63CRPETMctyjKFupcC6OBLXT3xsN0e9aF7m+mIXutFWpUXuedtowG7iLOzp0kQg==}
+
 snapshots:
+
+  '@staix/agent-hosts@0.3.0': {}
+
+  '@staix/cli-output@0.1.4': {}
 
   '@tauri-apps/cli-darwin-arm64@2.11.4':
     optional: true
@@ -305,3 +350,22 @@ snapshots:
       '@tauri-apps/cli-win32-arm64-msvc': 2.11.4
       '@tauri-apps/cli-win32-ia32-msvc': 2.11.4
       '@tauri-apps/cli-win32-x64-msvc': 2.11.4
+
+  '@types/bun@1.4.4':
+    dependencies:
+      bun-types: 1.4.4
+
+  '@types/node@26.6.11':
+    dependencies:
+      undici-types: 8.9.0
+
+  bun-types@1.4.4:
+    dependencies:
+      '@types/node': 26.6.11
+      undici-types: 8.14.0
+
+  typescript@5.9.3: {}
+
+  undici-types@8.14.0: {}
+
+  undici-types@8.9.0: {}

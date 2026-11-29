@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   verify:
-    name: make skills-verify
+    name: bun run check
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
@@ -32,5 +32,16 @@ jobs:
           node-version: 22.22.3
           package-manager-cache: false
 
-      - name: Verify skills
-        run: make skills-verify
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Check (tsc, bun test, make skills-verify)
+        run: bun run check
