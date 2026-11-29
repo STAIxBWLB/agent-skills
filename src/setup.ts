@@ -215,7 +215,8 @@ function applyLocked(preview: SetupPlan, home: string): SetupResult {
   return { mode: "apply", rows };
 }
 
-interface ReceiptEntry { host: SkillHostId; name: string; targetPath: string }
+/** `file` is the receipt's own path, so a recovery step can name exactly that file. */
+interface ReceiptEntry { host: SkillHostId; name: string; targetPath: string; file: string }
 
 /** Skill receipts recorded under `receipts/`, for the given hosts. */
 export function readReceipts(home: string, hosts: SkillHostId[] = skillHosts()): ReceiptEntry[] {
@@ -227,7 +228,7 @@ export function readReceipts(home: string, hosts: SkillHostId[] = skillHosts()):
     try {
       const value = JSON.parse(readFileSync(join(dir, file), "utf8"));
       if (hosts.includes(value.host) && typeof value.name === "string" && typeof value.installed?.targetPath === "string") {
-        entries.push({ host: value.host, name: value.name, targetPath: value.installed.targetPath });
+        entries.push({ host: value.host, name: value.name, targetPath: value.installed.targetPath, file: join(dir, file) });
       }
     } catch {
       // A malformed receipt is reported by doctor; undo leaves it alone.

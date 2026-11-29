@@ -101,7 +101,7 @@ export function runDoctor(options: DoctorOptions): DoctorReport {
       const code = error instanceof EntryRefusal ? error.code : "io_error";
       const reason = error instanceof EntryRefusal ? error.reason : (error as Error).message;
       const next = code === "invalid-receipt"
-        ? `mv ${shellQuote(receiptDir)}/skill-*.json somewhere safe after checking which one names ${receipt.name}, then rerun askill doctor`
+        ? `mv ${shellQuote(receipt.file)} ${shellQuote(`${receipt.file}.invalid`)}`
         : undo;
       add({ id, level: "fail", message: `${code}: ${reason}`, next });
       continue;

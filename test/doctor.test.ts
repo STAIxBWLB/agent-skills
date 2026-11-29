@@ -87,7 +87,8 @@ describe("askill doctor", () => {
     const check = report.checks.find((c) => c.id === "receipt:claude:yunmun")!;
     expect(check.level).toBe("fail");
     expect(check.message).toContain("invalid-receipt");
-    expect(check.next).toContain("mv ");
+    expect(check.next).toBe(`mv ${join(dir, file)} ${join(dir, file)}.invalid`);
+    expect(check.next).not.toContain("*");
     expect(report.checks.find((c) => c.id === "catalog")?.level).toBe("ok");
     const r = box.run("doctor", "--json");
     expect(r.code).toBe(1);
