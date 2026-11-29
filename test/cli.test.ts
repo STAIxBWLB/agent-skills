@@ -41,11 +41,15 @@ test("resolve <name> --json", () => {
 test("resolve unknown fails with unknown_skill", () => {
   const r = run("resolve", "no-such-skill", "--json");
   expect(r.code).not.toBe(0);
-  expect(JSON.parse(r.err).code).toBe("unknown_skill");
+  const err = JSON.parse(r.err);
+  expect(err.code).toBe("unknown_skill");
+  expect(err.message).toContain("askill list");
 });
 
 test("unknown command is a usage error", () => {
   const r = run("bogus", "--json");
   expect(r.code).not.toBe(0);
-  expect(JSON.parse(r.err).code).toBe("usage");
+  const err = JSON.parse(r.err);
+  expect(err.code).toBe("usage");
+  expect(err.message).toContain("Usage: askill");
 });

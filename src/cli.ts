@@ -7,6 +7,7 @@ import { loadCatalog, resolveSkill } from "./index.ts";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const commands = ["manifest", "capabilities", "list", "resolve"] as const;
+const USAGE = "Usage: askill <manifest|capabilities|list|resolve <name>> [--json]";
 
 function fail(json: boolean, code: string, message: string, status: number): number {
   if (json) {
@@ -43,13 +44,13 @@ export async function main(argv: string[]): Promise<number> {
   const color = resolveColor(undefined, streamEnv(tty), "askill") === true;
 
   if (help || argv.length === 0) {
-    report.line("Usage: askill <manifest|capabilities|list|resolve <name>> [--json]");
+    report.line(USAGE);
     console.log(report.render(color).join("\n"));
     return EXIT.ok;
   }
 
   if (command === undefined || !(commands as readonly string[]).includes(command)) {
-    return fail(json, "usage", command ? `Unknown command "${command}"` : "A command is required", EXIT.usage);
+    return fail(json, "usage", `${command ? `Unknown command "${command}"` : "A command is required"}. ${USAGE}`, EXIT.usage);
   }
   if (args.length !== (command === "resolve" ? 1 : 0)) {
     const usage = command === "resolve" ? "resolve <name>" : command;
@@ -84,7 +85,7 @@ export async function main(argv: string[]): Promise<number> {
       }
       case "resolve": {
         const skill = resolveSkill(loadCatalog(root), args[0]);
-        if (!skill) return fail(json, "unknown_skill", `Unknown skill "${args[0]}"`, EXIT.fail);
+        if (!skill) return fail(json, "unknown_skill", `Unknown skill "${args[0]}"; run \`askill list\` to see available skills`, EXIT.fail);
         data = skill;
         report.header("askill", skill.name).kv([
           ["SKILL.md", skill.skillMd], ["Directory", skill.dir], ["Source", skill.source], ["Environment", skill.envPath],

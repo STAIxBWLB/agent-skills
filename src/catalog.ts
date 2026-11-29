@@ -19,17 +19,22 @@ interface BundleManifest {
   skills: Array<{ name: string; path: string; tags: string[] }>;
 }
 
+const FIX = "; run `make skills-verify` in the package root, or reinstall @staix/agent-skills";
+
 export function loadCatalog(root: string): Catalog {
   const manifest: BundleManifest = JSON.parse(readFileSync(resolve(root, "manifest.json"), "utf8"));
   const skills = manifest.skills.map(({ name, path, tags }): CatalogSkill => {
     const skillMd = realpathSync(resolve(root, path, "SKILL.md"));
     const text = readFileSync(skillMd, "utf8");
     const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(text)?.[1];
-    if (frontmatter === undefined) throw new Error(`Missing frontmatter in ${skillMd}`);
+    if (frontmatter === undefined) throw new Error(`Missing frontmatter in ${skillMd}${FIX}`);
 
     const metadata = Bun.YAML.parse(frontmatter) as { name?: unknown; description?: unknown } | null;
-    if (metadata?.name !== name || typeof metadata.description !== "string" || !metadata.description.trim()) {
-      throw new Error(`Invalid name or description in ${skillMd}`);
+    if (metadata?.name !== name) {
+      throw new Error(`Invalid name in ${skillMd}: frontmatter name does not match manifest.json "${name}"${FIX}`);
+    }
+    if (typeof metadata.description !== "string" || !metadata.description.trim()) {
+      throw new Error(`Invalid description in ${skillMd}: description is missing${FIX}`);
     }
 
     return {
