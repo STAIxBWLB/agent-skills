@@ -209,4 +209,31 @@ for (let i = 0; i < 6; i++) {
     const check = doctor.checks.find((c: { id: string }) => c.id === "active-ledger");
     expect(check.next).toContain("active.json.invalid");
   });
+
+  test("retarget never removes a prior link recorded inside ~/.maru", () => {
+    const maru = join(box.home, ".maru", "skills");
+    mkdirSync(maru, { recursive: true });
+    // An earlier askill (or a host root later moved) recorded the link under ~/.maru.
+    const old = join(box.base, "old-root");
+    mkdirSync(old);
+    applySetup(planSetup({ target: "codex", catalog: activeCatalog(repoRoot, box.skills), home: box.skills, env: box.env, skills: ["yunmun"], root: old }), box.skills);
+    Bun.spawnSync(["sh", "-c", `mv "${join(old, "yunmun")}" "${join(maru, "yunmun")}"`]);
+    const dir = join(box.skills, "receipts");
+    const file = readdirSync(dir).find((f) => f.endsWith(".json"))!;
+    const receipt = JSON.parse(readFileSync(join(dir, file), "utf8"));
+    receipt.installed.targetPath = join(maru, "yunmun");
+    writeFileSync(join(dir, file), JSON.stringify(receipt));
+    const before = readlinkSync(join(maru, "yunmun"));
+
+    const fresh = join(box.base, "new-root");
+    mkdirSync(fresh);
+    const preview = planSetup({ target: "codex", catalog: activeCatalog(repoRoot, box.skills), home: box.skills, env: box.env, skills: ["yunmun"], root: fresh, retarget: true });
+    expect(preview.plans).toEqual([]);
+    expect(preview.rows[0]!.code).toBe("maru_root");
+    expect(preview.rows[0]!.next).toBe(`mv ${join(dir, file)} ${join(dir, file)}.maru`);
+    applySetup(preview, box.skills);
+    expect(box.run("setup", "codex", "--skills", "yunmun", "--root", fresh, "--retarget", "--apply", "--json").code).toBe(1);
+    expect(readlinkSync(join(maru, "yunmun"))).toBe(before);
+    expect(existsSync(join(fresh, "yunmun"))).toBe(false);
+  });
 });

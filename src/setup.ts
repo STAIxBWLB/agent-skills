@@ -121,9 +121,25 @@ export function planSetup(options: SetupOptions): SetupPlan {
     }
   }
   const plans: SetupPlan["plans"] = [];
+  // A receipt recorded under ~/.maru (for example before a host root moved) would make a retarget
+  // remove the prior link there; refuse that skill on that host instead.
+  const priorInMaru = new Map<string, { prior: string; file: string }>();
+  for (const receipt of readReceipts(options.home, hosts)) {
+    const prior = resolve(receipt.targetPath, "..");
+    if (insideMaru(physical(prior), env)) priorInMaru.set(`${receipt.host}\0${receipt.name}`, { prior, file: receipt.file });
+  }
   for (const [host, root] of roots) {
     for (const skill of skills) {
       const base = { host, name: skill.name, root, source: skill.dir };
+      const recorded = priorInMaru.get(`${host}\0${skill.name}`);
+      if (recorded) {
+        rows.push({
+          ...base, change: "refused", code: "maru_root",
+          reason: `${skill.name} is recorded at ${recorded.prior}, inside ~/.maru; askill never writes or removes there, so it will not retarget it. Move that receipt aside to stop tracking the link`,
+          next: `mv ${shellQuote(recorded.file)} ${shellQuote(`${recorded.file}.maru`)}`,
+        });
+        continue;
+      }
       if (!skill.installable) {
         rows.push({ ...base, change: "refused", code: "duplicate_source", reason: skill.reason, next: skill.next });
         continue;
