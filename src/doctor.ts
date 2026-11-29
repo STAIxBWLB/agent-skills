@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { classifySkillTarget, resolveSkillRoots, type SkillHostId } from "@staix/agent-hosts";
 import { checkEnv } from "./env.ts";
-import { homePaths, userHome, type Env } from "./home.ts";
+import { homePaths, shellQuote, userHome, type Env } from "./home.ts";
 import { readActive, readReceipts, skillHosts } from "./setup.ts";
 import { activeCatalog, sourceDirty } from "./sources.ts";
 
@@ -62,23 +62,24 @@ export function runDoctor(options: DoctorOptions): DoctorReport {
     add({ id: "catalog", level: "ok", message: `${catalog.skills.length} skills discovered` });
     for (const error of catalog.errors) add({ id: `source:${error.source}`, level: "fail", message: error.message });
     for (const [name, owners] of catalog.duplicates) {
-      add({ id: `duplicate:${name}`, level: "fail", message: `duplicate_source: "${name}" is provided by ${owners.join(", ")}; setup refuses it`, next: `askill source remove ${owners.at(-1)} --apply` });
+      const skill = catalog.skills.find((entry) => entry.name === name);
+      add({ id: `duplicate:${name}`, level: "fail", message: `"${name}" is provided by ${owners.join(", ")}; setup refuses it. ${skill?.reason ?? ""}`.trim(), next: skill?.next });
     }
   } catch (error) {
     add({ id: "catalog", level: "fail", message: (error as Error).message });
   }
 
   for (const link of readActive(home)) {
-    if (link.broken) add({ id: `active:${link.name}`, level: "fail", message: `active/${link.name} points at missing ${link.target}`, next: `askill setup all --skills ${link.name} --apply` });
+    if (link.broken) add({ id: `active:${link.name}`, level: "fail", message: `active/${link.name} points at missing ${link.target}`, next: `askill setup all --skills ${shellQuote(link.name)} --apply` });
   }
 
   const receiptDir = homePaths(home).receipts;
   for (const receipt of readReceipts(home)) {
     const kind = classifySkillTarget({ targetPath: receipt.targetPath, host: receipt.host, receiptDir }).kind;
     if (kind !== "owned-symlink") {
-      add({ id: `receipt:${receipt.host}:${receipt.name}`, level: "warn", message: `${receipt.targetPath} is ${kind}, not the link askill recorded`, next: `askill setup ${receipt.host} --skills ${receipt.name}` });
+      add({ id: `receipt:${receipt.host}:${receipt.name}`, level: "warn", message: `${receipt.targetPath} is ${kind}, not the link askill recorded`, next: `askill setup ${receipt.host} --skills ${shellQuote(receipt.name)}` });
     } else if (!existsSync(receipt.targetPath)) {
-      add({ id: `receipt:${receipt.host}:${receipt.name}`, level: "fail", message: `${receipt.targetPath} is a dangling link`, next: `askill setup ${receipt.host} --skills ${receipt.name} --apply` });
+      add({ id: `receipt:${receipt.host}:${receipt.name}`, level: "fail", message: `${receipt.targetPath} is a dangling link`, next: `askill setup ${receipt.host} --skills ${shellQuote(receipt.name)} --apply` });
     }
   }
   if (existsSync(receiptDir)) {
@@ -94,6 +95,11 @@ export function runDoctor(options: DoctorOptions): DoctorReport {
     if (!skillRoot || !existsSync(skillRoot)) continue;
     for (const entry of readdirSync(skillRoot)) {
       try {
+        // hwp installs its skill itself without an agent-hosts marker; treat its entry as tool-owned.
+        if (entry === "hwp") {
+          markers.push(`${host}/hwp (hwp)`);
+          continue;
+        }
         const kind = classifySkillTarget({ targetPath: join(skillRoot, entry) });
         if (kind.kind === "tool-marker") markers.push(`${host}/${entry} (${kind.marker})`);
       } catch {

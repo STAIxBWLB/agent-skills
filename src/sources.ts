@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { isAbsolute } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { loadCatalog, loadSourceDir, type Catalog, type CatalogSkill, type SourceTier } from "./catalog.ts";
-import { AskillError, ensureHome, homePaths, physical, writeAtomic } from "./home.ts";
+import { AskillError, ensureHome, homePaths, physical, shellQuote, withLock, writeAtomic } from "./home.ts";
 
 export type RegisteredTier = Exclude<SourceTier, "core">;
 export const SOURCE_TIERS: readonly RegisteredTier[] = ["core-override", "private", "local"];
@@ -41,13 +41,30 @@ export function loadSources(home: string): SourceEntry[] {
   return readSourcesFile(home).sources.map(({ id, path, tier }) => ({ id, path, tier }));
 }
 
-function writeSources(home: string, sources: SourceEntry[]): void {
-  const current = readSourcesFile(home);
+/**
+ * Read, change and write sources.json under one lock, so concurrent add/remove calls never
+ * overwrite each other. `change` sees the locked read; unknown fields on the file and on the
+ * entries it keeps are written back unchanged.
+ */
+function updateSources(home: string, change: (current: SourceEntry[]) => SourceEntry[]): void {
   ensureHome(home);
-  // Keep unknown top-level fields and unknown fields on entries that stay.
-  const byId = new Map(current.sources.map((entry) => [entry.id, entry]));
-  const next = sources.map((entry) => ({ ...byId.get(entry.id), ...entry }));
-  writeAtomic(homePaths(home).sources, JSON.stringify({ ...current, version: 1, sources: next }, null, 2) + "\n");
+  withLock(join(home, ".sources.lock"), () => {
+    const current = readSourcesFile(home);
+    const byId = new Map(current.sources.map((entry) => [entry.id, entry]));
+    const next = change(current.sources.map(({ id, path, tier }) => ({ id, path, tier })))
+      .map((entry) => ({ ...byId.get(entry.id), ...entry }));
+    writeAtomic(homePaths(home).sources, JSON.stringify({ ...current, version: 1, sources: next }, null, 2) + "\n");
+  });
+}
+
+function checkAddable(sources: SourceEntry[], id: string, tier: RegisteredTier): void {
+  if (sources.some((entry) => entry.id === id)) {
+    throw new AskillError("duplicate_source_id", `Source "${id}" is already registered`, `askill source remove ${shellQuote(id)} --apply`);
+  }
+  const override = sources.find((entry) => entry.tier === "core-override");
+  if (tier === "core-override" && override) {
+    throw new AskillError("duplicate_source_id", `Source "${override.id}" already overrides core; remove it first`, `askill source remove ${shellQuote(override.id)} --apply`);
+  }
 }
 
 export interface SourceChange {
@@ -69,29 +86,38 @@ export function addSource(home: string, id: string, path: string, tier: Register
   if (!existsSync(path) || !statSync(path).isDirectory()) {
     throw new AskillError("invalid_source", `Source path ${path} is not a directory; supply an existing skills checkout or directory`);
   }
-  const sources = loadSources(home);
-  if (sources.some((entry) => entry.id === id)) {
-    throw new AskillError("duplicate_source_id", `Source "${id}" is already registered`, `askill source remove ${id} --apply`);
-  }
-  const override = sources.find((entry) => entry.tier === "core-override");
-  if (tier === "core-override" && override) {
-    throw new AskillError("duplicate_source_id", `Source "${override.id}" already overrides core; remove it first`, `askill source remove ${override.id} --apply`);
-  }
+  checkAddable(loadSources(home), id, tier);
   const source: SourceEntry = { id, path: physical(path), tier };
   if (tier === "core-override" && !existsSync(`${source.path}/manifest.json`)) {
     throw new AskillError("invalid_source", `A core-override source needs manifest.json; ${source.path} is not an agent-skills checkout`);
   }
   const skills = loadSourceDir(source.path, id, tier).skills.map((skill) => skill.name);
-  if (apply) writeSources(home, [...sources, source]);
+  if (skills.length === 0) {
+    throw new AskillError("empty_source", `${source.path} has no skills: add a folder with SKILL.md, a folder of skill folders, or a checkout with manifest.json`);
+  }
+  if (apply) {
+    updateSources(home, (current) => {
+      checkAddable(current, id, tier);
+      return [...current, source];
+    });
+  }
   return { action: "add", source, applied: apply, skills };
 }
 
 /** Unregister a source. Its directory is never touched. */
 export function removeSource(home: string, id: string, apply: boolean): SourceChange {
-  const sources = loadSources(home);
-  const source = sources.find((entry) => entry.id === id);
-  if (!source) throw new AskillError("unknown_source", `Unknown source "${id}"`, "askill source list");
-  if (apply) writeSources(home, sources.filter((entry) => entry.id !== id));
+  const find = (sources: SourceEntry[]) => {
+    const source = sources.find((entry) => entry.id === id);
+    if (!source) throw new AskillError("unknown_source", `Unknown source "${id}"`, "askill source list");
+    return source;
+  };
+  let source = find(loadSources(home));
+  if (apply) {
+    updateSources(home, (current) => {
+      source = find(current);
+      return current.filter((entry) => entry.id !== id);
+    });
+  }
   return { action: "remove", source, applied: apply };
 }
 
@@ -141,8 +167,20 @@ export function activeCatalog(root: string, home: string, sources: SourceEntry[]
   const owners = new Map<string, string[]>();
   for (const skill of [...core, ...extra]) owners.set(skill.name, [...(owners.get(skill.name) ?? []), skill.source]);
   const duplicates = new Map([...owners].filter(([, ids]) => ids.length > 1));
-  const all = [...core, ...extra].map((skill) => duplicates.has(skill.name)
-    ? { ...skill, installable: false, reason: `duplicate_source: also provided by ${duplicates.get(skill.name)!.filter((id) => id !== skill.source).join(", ")}` }
-    : skill);
+  const all = [...core, ...extra].map((skill) => {
+    const ids = duplicates.get(skill.name);
+    if (!ids) return skill;
+    const others = ids.filter((id) => id !== skill.source);
+    // Remove a registered source that is not this one; core cannot be removed, and a source
+    // that offers the name twice must be fixed in place.
+    const removable = [...new Set(ids)].filter((id) => id !== "core");
+    const next = removable.length > 1 || (removable.length === 1 && new Set(ids).size > 1)
+      ? `askill source remove ${shellQuote(removable.at(-1)!)} --apply`
+      : undefined;
+    const reason = others.length
+      ? `duplicate_source: also provided by ${[...new Set(others)].join(", ")}; keep one owner`
+      : `duplicate_source: source ${skill.source} offers "${skill.name}" more than once; rename or remove one copy in that source`;
+    return { ...skill, installable: false, reason, ...(next ? { next } : {}) };
+  });
   return { skills: all, all, duplicates, errors };
 }

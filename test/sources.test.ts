@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { cpSync, existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { activeCatalog, addSource, loadSources, removeSource, resolveSkill, skillsHome, sourceDirty } from "../src/index.ts";
-import { repoRoot, sandbox, writeSkill, type Sandbox } from "./helpers.ts";
+import { bin, repoRoot, sandbox, writeSkill, type Sandbox } from "./helpers.ts";
 
 let box: Sandbox;
 beforeEach(() => { box = sandbox(); });
@@ -114,5 +114,52 @@ describe("askill source", () => {
     expect(JSON.parse(box.run("source", "list", "--json").out)[0].id).toBe("mine");
     const bad = box.run("source", "add", "x", local, "--tier", "bogus", "--json");
     expect(bad.code).toBe(2);
+  });
+
+  test("the approved legacy command registers one skill folder (SKILL.md at the root)", () => {
+    const legacy = join(box.home, ".maru", "skills");
+    const custom = writeSkill(legacy, "my-custom");
+    const before = readFileSync(join(custom, "SKILL.md"), "utf8");
+    const r = box.run("source", "add", "maru-custom", custom, "--tier", "local", "--apply", "--json");
+    expect(r.code).toBe(0);
+    expect(JSON.parse(r.out).skills).toEqual(["my-custom"]);
+    const hit = JSON.parse(box.run("resolve", "my-custom", "--json").out);
+    expect(hit.source).toBe("maru-custom");
+    expect(hit.skillMd).toBe(join(custom, "SKILL.md"));
+    expect(readFileSync(join(custom, "SKILL.md"), "utf8")).toBe(before);
+  });
+
+  test("a folder with no skills is refused as empty_source", () => {
+    const empty = join(box.base, "empty");
+    mkdirSync(empty);
+    expect(() => addSource(box.skills, "e", empty, "local", false)).toThrow("has no skills");
+  });
+
+  test("concurrent add calls keep every registration", async () => {
+    const count = 8;
+    const dirs = Array.from({ length: count }, (_, i) => writeSkill(join(box.base, `src${i}`), `skill${i}`));
+    const procs = dirs.map((dir, i) => Bun.spawn(["bun", bin, "source", "add", `s${i}`, dir, "--apply", "--json"], { env: { PATH: process.env.PATH ?? "", ...box.env }, stdout: "pipe", stderr: "pipe" }));
+    const codes = await Promise.all(procs.map((p) => p.exited));
+    expect(codes).toEqual(Array(count).fill(0));
+    expect(loadSources(box.skills).map((s) => s.id).sort()).toEqual(dirs.map((_, i) => `s${i}`).sort());
+  });
+
+  test("a duplicate inside one source names no removable placeholder", () => {
+    const dir = join(box.base, "bundle");
+    writeSkill(join(dir, "skills"), "twice");
+    writeFileSync(join(dir, "manifest.json"), JSON.stringify({ skills: [{ name: "twice", path: "skills/twice" }, { name: "twice", path: "skills/twice" }] }));
+    addSource(box.skills, "b", dir, "private", true);
+    const copy = activeCatalog(repoRoot, box.skills).skills.find((s) => s.name === "twice")!;
+    expect(copy.reason).toContain("more than once");
+    expect(copy.next).toBeUndefined();
+    const core = join(box.base, "c"); writeSkill(core, "yunmun");
+    addSource(box.skills, "c", core, "local", true);
+    expect(activeCatalog(repoRoot, box.skills).skills.find((s) => s.name === "yunmun")!.next).toBe("askill source remove c --apply");
+  });
+
+  test("preview next step quotes a path with spaces", () => {
+    const spaced = writeSkill(join(box.base, "with space"), "spaced");
+    const r = box.run("source", "add", "sp", spaced);
+    expect(r.out).toContain(`'${spaced}'`);
   });
 });

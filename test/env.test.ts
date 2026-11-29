@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { checkEnv, envHash, syncEnv } from "../src/index.ts";
-import { sandbox, type Sandbox } from "./helpers.ts";
+import { runStep } from "../src/env.ts";
+import { repoRoot, sandbox, type Sandbox } from "./helpers.ts";
 
 let box: Sandbox;
 let envDir: string;
@@ -75,5 +76,45 @@ describe("askill env", () => {
     expect(r.code).toBe(0);
     expect(JSON.parse(r.out).state).toBe("missing");
     expect(box.run("env", "bogus", "--json").code).toBe(2);
+  });
+
+  test("concurrent syncs of one hash build once and leave env/current complete", async () => {
+    const script = join(box.base, "sync.ts");
+    writeFileSync(script, `
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { syncEnv } from ${JSON.stringify(join(repoRoot, "src", "env.ts"))};
+const r = syncEnv(${JSON.stringify(envDir)}, ${JSON.stringify(box.skills)}, true, (target) => {
+  Bun.sleepSync(300);
+  writeFileSync(join(target, "built-by"), String(process.pid));
+});
+console.log(JSON.stringify(r));
+`);
+    const procs = [0, 1, 2].map(() => Bun.spawn(["bun", script], { stdout: "pipe", stderr: "pipe" }));
+    expect(await Promise.all(procs.map((p) => p.exited))).toEqual([0, 0, 0]);
+    const results = await Promise.all(procs.map(async (p) => JSON.parse(await new Response(p.stdout).text())));
+    expect(results.filter((r) => r.built).length).toBe(1);
+    expect(results.every((r) => r.state === "ready")).toBe(true);
+    expect(checkEnv(envDir, box.skills).state).toBe("ready");
+  });
+
+  test("build step output goes to stderr, so --json stdout stays one document", () => {
+    const tool = join(box.base, "bin");
+    mkdirSync(tool);
+    writeFileSync(join(tool, "noisy"), "#!/bin/sh\necho stdout-noise\necho stderr-noise >&2\n", { mode: 0o755 });
+    const script = join(box.base, "step.ts");
+    writeFileSync(script, `
+import { runStep } from ${JSON.stringify(join(repoRoot, "src", "env.ts"))};
+runStep(["noisy"], ${JSON.stringify(box.base)});
+console.log(JSON.stringify({ ok: true }));
+`);
+    const r = Bun.spawnSync(["bun", script], { env: { ...process.env, PATH: `${tool}:${process.env.PATH}` } });
+    expect(JSON.parse(r.stdout.toString())).toEqual({ ok: true });
+    expect(r.stderr.toString()).toContain("stdout-noise");
+    expect(r.stderr.toString()).toContain("stderr-noise");
+  });
+
+  test("a missing build tool is env_tool_missing with a next step", () => {
+    expect(() => runStep(["askill-no-such-tool"], box.base)).toThrow("is not on PATH");
   });
 });

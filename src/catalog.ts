@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 
 /** `core` is the bundled package; the other tiers are registered sources (`askill source add`). */
 export type SourceTier = "core" | "core-override" | "private" | "local";
@@ -13,6 +13,8 @@ export interface CatalogSkill {
   tier: SourceTier;
   installable: boolean;
   reason?: string;
+  /** Command that resolves `reason`, when askill knows one. */
+  next?: string;
   skillMd: string;
   dir: string;
 }
@@ -72,12 +74,18 @@ export function loadCatalog(root: string, source = "core", tier: SourceTier = "c
 }
 
 /**
- * Load a registered source directory. A directory with `manifest.json` loads as a bundle; any other
- * directory contributes each child `<name>/SKILL.md`, whose frontmatter name must match the directory.
+ * Load a registered source directory, in this order: a checkout with `manifest.json` loads as a
+ * bundle; a folder that holds `SKILL.md` is one skill named after the folder; any other folder
+ * contributes each child `<name>/SKILL.md`. Frontmatter `name` must match the skill's folder name.
  */
 export function loadSourceDir(dir: string, source: string, tier: SourceTier): Catalog {
   if (existsSync(join(dir, "manifest.json"))) return loadCatalog(dir, source, tier);
   const fix = `; fix the skill, or remove the source with \`askill source remove ${source} --apply\``;
+  if (existsSync(join(dir, "SKILL.md"))) {
+    const name = basename(dir);
+    const { skillMd, description } = readSkill(join(dir, "SKILL.md"), name, fix);
+    return { skills: [{ name, description, tags: [], source, tier, installable: true, skillMd, dir: dirname(skillMd) }] };
+  }
   let entries: string[];
   try {
     entries = readdirSync(dir).sort();

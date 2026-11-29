@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, lstatSync, mkdirSync, readdirSync, readlinkSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { activeCatalog, addSource, applySetup, planSetup, undoSetup } from "../src/index.ts";
 import { repoRoot, sandbox, writeSkill, type Sandbox } from "./helpers.ts";
@@ -102,5 +102,38 @@ describe("askill setup", () => {
     expect(box.run("setup", "codex", "--undo", "--json").code).toBe(0);
     expect(existsSync(join(custom, "yunmun"))).toBe(false);
     expect(box.run("setup", "codex", "--apply", "--undo").code).toBe(2);
+  });
+
+  test("undo touches only active links it undid, and never a foreign active entry", () => {
+    applySetup(plan(["yunmun"]), box.skills);
+    const active = join(box.skills, "active");
+    symlinkSync("/elsewhere", join(active, "stranger"));
+    writeFileSync(join(active, "gaejosik"), "user file");
+    applySetup(plan(["gaejosik"]), box.skills);
+    expect(readFileSync(join(active, "gaejosik"), "utf8")).toBe("user file");
+
+    undoSetup({ target: "codex", home: box.skills, env: box.env });
+    expect(readlinkSync(join(active, "yunmun"))).toBe(join(repoRoot, "skills", "yunmun"));
+    undoSetup({ target: "claude", home: box.skills, env: box.env });
+    expect(existsSync(join(active, "yunmun"))).toBe(false);
+    expect(readlinkSync(join(active, "stranger"))).toBe("/elsewhere");
+    expect(readFileSync(join(active, "gaejosik"), "utf8")).toBe("user file");
+  });
+
+  test("undo validates --root like apply", () => {
+    applySetup(plan(["yunmun"]), box.skills);
+    const all = box.run("setup", "all", "--root", box.claudeRoot, "--undo", "--json");
+    expect(all.code).toBe(2);
+    expect(JSON.parse(all.err).code).toBe("usage");
+    expect(box.run("setup", "claude", "--root", "rel/path", "--undo", "--json").code).toBe(2);
+    expect(lstatSync(join(box.claudeRoot, "yunmun")).isSymbolicLink()).toBe(true);
+  });
+
+  test("refused rows carry a next step when askill knows one", () => {
+    applySetup(plan(["yunmun"]), box.skills);
+    const moved = join(box.base, "moved"); mkdirSync(moved);
+    const r = planSetup({ target: "claude", catalog: activeCatalog(repoRoot, box.skills), home: box.skills, env: box.env, skills: ["yunmun"], root: moved });
+    expect(r.rows[0]!.code).toBe("profile-root-changed");
+    expect(r.rows[0]!.next).toBe("askill setup claude --skills yunmun --retarget");
   });
 });

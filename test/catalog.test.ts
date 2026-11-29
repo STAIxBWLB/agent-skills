@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { loadCatalog, resolveSkill } from "../src/index.ts";
@@ -50,7 +50,7 @@ describe("resolveSkill", () => {
   });
 
   test("reports envPath only when env/current exists", () => {
-    const home = mkdtempSync(join(tmpdir(), "askill-"));
+    const home = realpathSync(mkdtempSync(join(tmpdir(), "askill-")));
     const prev = process.env.AGENTHUB_HOME;
     process.env.AGENTHUB_HOME = home;
     try {

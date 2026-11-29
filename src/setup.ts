@@ -5,7 +5,7 @@ import {
   type SkillEntryPlan, type SkillHostId,
 } from "@staix/agent-hosts";
 import type { CatalogSkill } from "./catalog.ts";
-import { AskillError, ensureHome, homePaths, physical, swapSymlink, userHome, type Env } from "./home.ts";
+import { AskillError, ensureHome, homePaths, physical, shellQuote, swapSymlink, userHome, withLock, writeAtomic, type Env } from "./home.ts";
 import type { ActiveCatalog } from "./sources.ts";
 
 /** Hosts askill knows of that @staix/agent-hosts does not list in SKILL_HOSTS yet. */
@@ -44,6 +44,7 @@ export interface SetupRow {
   code?: string;
   reason?: string;
   source?: string;
+  next?: string;
 }
 
 export interface SetupPlan {
@@ -52,13 +53,18 @@ export interface SetupPlan {
   plans: Array<{ row: SetupRow; plan: SkillEntryPlan; skill: CatalogSkill }>;
 }
 
+/** `--root` must be absolute and name one host's skill root. */
+function checkRoot(root: string, hosts: SkillHostId[]): string {
+  if (!isAbsolute(root)) throw new AskillError("usage", `--root "${root}" is relative; supply an absolute directory`);
+  if (hosts.length !== 1) throw new AskillError("usage", "--root names one host's skill root; pick one host, not all");
+  return physical(root);
+}
+
 function hostRoots(hosts: SkillHostId[], env: Env, root?: string): { roots: Map<SkillHostId, string>; refused: SetupRow[] } {
   const roots = new Map<SkillHostId, string>();
   const refused: SetupRow[] = [];
   if (root !== undefined) {
-    if (!isAbsolute(root)) throw new AskillError("usage", `--root "${root}" is relative; supply an absolute directory`);
-    if (hosts.length !== 1) throw new AskillError("usage", "--root names one host's skill root; pick one host, not all");
-    roots.set(hosts[0]!, physical(root));
+    roots.set(hosts[0]!, checkRoot(root, hosts));
     return { roots, refused };
   }
   const resolved = resolveSkillRoots({ env, home: userHome(env), hosts });
@@ -94,12 +100,12 @@ export function planSetup(options: SetupOptions): SetupPlan {
     for (const skill of skills) {
       const base = { host, name: skill.name, root, source: skill.dir };
       if (!skill.installable) {
-        rows.push({ ...base, change: "refused", code: "duplicate_source", reason: `${skill.reason}; remove one source with askill source remove <id> --apply` });
+        rows.push({ ...base, change: "refused", code: "duplicate_source", reason: skill.reason, next: skill.next });
         continue;
       }
       const plan = planSkillEntry({ host, root, name: skill.name, receiptDir, sourcePath: skill.dir, retarget: options.retarget });
       const row: SetupRow = plan.change === "refused"
-        ? { ...base, change: "refused", code: plan.code, reason: plan.reason }
+        ? { ...base, change: "refused", code: plan.code, reason: plan.reason, next: rowNext({ host, name: skill.name, code: plan.code }) }
         : { ...base, change: plan.change };
       rows.push(row);
       if (plan.change !== "refused") plans.push({ row, plan, skill });
@@ -113,6 +119,62 @@ export interface SetupResult {
   rows: SetupRow[];
 }
 
+/** Next step for a refused host row, keyed by the agent-hosts or askill refusal code. */
+export function rowNext(row: Pick<SetupRow, "host" | "name" | "code">): string | undefined {
+  const again = `askill setup ${row.host} --skills ${shellQuote(row.name)}`;
+  switch (row.code) {
+    case "duplicate_source": return "askill list";
+    case "skill-tool-marker": return undefined; // owned by its tool; nothing for askill to do
+    case "changed-since-preview":
+    case "file-changed":
+    case "pending-operation": return again;
+    case "profile-root-changed": return `${again} --retarget`;
+    case "lock-held": return `${again} --apply`;
+    case "io_error":
+    case "io-error": return "askill doctor";
+    default: return undefined;
+  }
+}
+
+function refusedRow(row: SetupRow, error: unknown): SetupRow {
+  const refusal = error instanceof EntryRefusal ? error : undefined;
+  const code = refusal?.code ?? "io_error";
+  const reason = refusal ? refusal.reason : `${(error as Error).message}; check permissions on ${row.root} and the skills home, then retry`;
+  return { ...row, change: "refused", code, reason, next: rowNext({ ...row, code }) };
+}
+
+/**
+ * askill's own record of the `active/<name>` links it created. A link is replaced or removed only
+ * when it is still the symlink recorded here; anything else in `active/` belongs to someone else.
+ */
+function activeLedger(home: string): Record<string, string> {
+  try {
+    const value = JSON.parse(readFileSync(join(home, "active.json"), "utf8"));
+    return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  } catch {
+    return {};
+  }
+}
+
+function ownedActive(home: string, name: string, ledger: Record<string, string>): boolean | "absent" {
+  const path = join(homePaths(home).active, name);
+  let stat;
+  try {
+    stat = lstatSync(path);
+  } catch {
+    return "absent";
+  }
+  return stat.isSymbolicLink() && ledger[name] !== undefined && readlinkSync(path) === ledger[name];
+}
+
+function updateActive(home: string, change: (ledger: Record<string, string>) => void): void {
+  withLock(join(home, ".active.lock"), () => {
+    const ledger = activeLedger(home);
+    change(ledger);
+    writeAtomic(join(home, "active.json"), JSON.stringify(ledger, null, 2) + "\n");
+  });
+}
+
 /** Apply a preview: link each planned skill through @staix/agent-hosts and refresh `active/<name>`. */
 export function applySetup(preview: SetupPlan, home: string): SetupResult {
   ensureHome(home);
@@ -121,11 +183,20 @@ export function applySetup(preview: SetupPlan, home: string): SetupResult {
   for (const { row, plan, skill } of preview.plans) {
     try {
       const result = applySkillEntry(plan);
-      rows.push({ ...row, change: result.change });
-      swapSymlink(join(homePaths(home).active, skill.name), skill.dir);
+      const done: SetupRow = { ...row, change: result.change };
+      updateActive(home, (ledger) => {
+        const owned = ownedActive(home, skill.name, ledger);
+        if (owned === false) {
+          done.code = "active-foreign";
+          done.reason = `${join(homePaths(home).active, skill.name)} is not a link askill made; left as is. Move it aside to let askill manage it`;
+          return;
+        }
+        swapSymlink(join(homePaths(home).active, skill.name), skill.dir);
+        ledger[skill.name] = skill.dir;
+      });
+      rows.push(done);
     } catch (error) {
-      const refusal = error instanceof EntryRefusal ? error : undefined;
-      rows.push({ ...row, change: "refused", code: refusal?.code ?? "io_error", reason: (error as Error).message });
+      rows.push(refusedRow(row, error));
     }
   }
   return { mode: "apply", rows };
@@ -155,36 +226,39 @@ export function readReceipts(home: string, hosts: SkillHostId[] = skillHosts()):
 /**
  * Remove owned, unmodified links recorded in receipts. Foreign links, tool-marker directories
  * (`.vmem-skill.json`, `.ahub-skill.json`, ...) and unmanaged entries are refused by agent-hosts and stay.
+ * `--root` follows the same rules as for apply: absolute, and one host only.
  */
 export function undoSetup(options: Omit<SetupOptions, "catalog" | "retarget">): SetupResult {
   const hosts = selectHosts(options.target);
+  const root = options.root === undefined ? undefined : checkRoot(options.root, hosts);
   const receiptDir = homePaths(options.home).receipts;
   const rows: SetupRow[] = [];
+  const undone = new Set<string>();
   for (const receipt of readReceipts(options.home, hosts)) {
     if (options.skills && !options.skills.includes(receipt.name)) continue;
-    const root = resolve(receipt.targetPath, "..");
-    if (options.root !== undefined && physical(options.root) !== root) continue;
+    const recorded = resolve(receipt.targetPath, "..");
+    if (root !== undefined && root !== recorded) continue;
+    const row: SetupRow = { host: receipt.host, name: receipt.name, root: recorded, change: "unchanged" };
     try {
-      const result = undoSkillEntry({ host: receipt.host, root, name: receipt.name, receiptDir });
-      rows.push({ host: receipt.host, name: receipt.name, root, change: result.change, code: result.code });
+      const result = undoSkillEntry({ host: receipt.host, root: recorded, name: receipt.name, receiptDir });
+      rows.push({ ...row, change: result.change, code: result.code });
+      undone.add(receipt.name);
     } catch (error) {
-      const refusal = error instanceof EntryRefusal ? error : undefined;
-      rows.push({ host: receipt.host, name: receipt.name, root, change: "refused", code: refusal?.code ?? "io_error", reason: (error as Error).message });
+      rows.push(refusedRow(row, error));
     }
   }
-  pruneActive(options.home);
-  return { mode: "undo", rows };
-}
-
-/** Drop `active/<name>` links whose skill no host receipt references any more. */
-function pruneActive(home: string): void {
-  const active = homePaths(home).active;
-  if (!existsSync(active)) return;
-  const names = new Set(readReceipts(home).map((receipt) => receipt.name));
-  for (const entry of readdirSync(active)) {
-    const path = join(active, entry);
-    if (!names.has(entry) && lstatSync(path).isSymbolicLink()) rmSync(path);
+  // Only names undone in this run, with no receipt left on any host, lose their active link.
+  const remaining = new Set(readReceipts(options.home).map((receipt) => receipt.name));
+  const drop = [...undone].filter((name) => !remaining.has(name));
+  if (drop.length && existsSync(options.home)) {
+    updateActive(options.home, (ledger) => {
+      for (const name of drop) {
+        if (ownedActive(options.home, name, ledger) === true) rmSync(join(homePaths(options.home).active, name));
+        delete ledger[name];
+      }
+    });
   }
+  return { mode: "undo", rows };
 }
 
 export interface ActiveLink { name: string; target: string; broken: boolean }

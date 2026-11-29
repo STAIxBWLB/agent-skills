@@ -8,7 +8,7 @@ import {
 import { name, version } from "../package.json";
 import { checkEnv, syncEnv } from "./env.ts";
 import { runDoctor } from "./doctor.ts";
-import { AskillError, skillsHome } from "./home.ts";
+import { AskillError, shellQuote, skillsHome } from "./home.ts";
 import { resolveSkill } from "./resolve.ts";
 import { applySetup, planSetup, undoSetup, type SetupRow } from "./setup.ts";
 import { activeCatalog, addSource, loadSources, removeSource, sourceDirty, SOURCE_TIERS, type RegisteredTier } from "./sources.ts";
@@ -133,6 +133,7 @@ function setupReport(report: Report, rows: SetupRow[], title: string): void {
     ["Host", "Skill", "Change", "Detail"],
     rows.map((row) => [row.host, row.name, row.change, row.reason ?? row.code ?? row.root]),
   );
+  for (const next of new Set(rows.flatMap((row) => row.next ? [row.next] : []))) report.next(next);
 }
 
 export async function main(argv: string[]): Promise<number> {
@@ -246,7 +247,7 @@ export async function main(argv: string[]): Promise<number> {
         const plan = planSetup({ target: args[0]!, catalog: activeCatalog(root, home), home, skills, root: values.root, retarget: values.retarget });
         if (!values.apply) {
           setupReport(report, plan.rows, "Setup preview");
-          if (plan.plans.some(({ row }) => row.change !== "unchanged")) report.next(`askill ${argv.filter((arg) => arg !== "--json").join(" ")} --apply`);
+          if (plan.plans.some(({ row }) => row.change !== "unchanged")) report.next(`askill ${argv.filter((arg) => arg !== "--json").map(shellQuote).join(" ")} --apply`);
           return out({ mode: plan.mode, rows: plan.rows });
         }
         const result = applySetup(plan, home);
@@ -291,6 +292,11 @@ export async function main(argv: string[]): Promise<number> {
     if (error instanceof AskillError) {
       return fail(io, error.code, error.message, error.code === "usage" ? EXIT.usage : EXIT.fail, error.next);
     }
+    const errno = (error as NodeJS.ErrnoException | undefined)?.code;
+    if (typeof errno === "string" && /^E[A-Z]+$/.test(errno)) {
+      const path = (error as NodeJS.ErrnoException).path;
+      return fail(io, "io_error", `${(error as Error).message}; check that ${path ?? "the path"} exists and is writable by you, then retry`, EXIT.fail, "askill doctor");
+    }
     return fail(io, "catalog_error", error instanceof Error ? error.message : "Operation failed", EXIT.fail);
   }
 }
@@ -314,7 +320,7 @@ function sourceCommand(
       report.header("askill", change.applied ? "Source added" : "Source add preview").kv([
         ["Id", change.source.id], ["Path", change.source.path], ["Tier", change.source.tier], ["Skills", change.skills?.join(", ") ?? ""],
       ]);
-      if (!change.applied) report.next(`askill source add ${rest[0]} ${change.source.path} --tier ${tier} --apply`);
+      if (!change.applied) report.next(`askill source add ${shellQuote(rest[0]!)} ${shellQuote(change.source.path)} --tier ${tier} --apply`);
       return out(change);
     }
     case "remove": {
@@ -322,7 +328,7 @@ function sourceCommand(
       if (bad !== undefined) return bad;
       const change = removeSource(home, rest[0]!, values.apply === true);
       report.header("askill", change.applied ? "Source removed" : "Source remove preview").kv([["Id", change.source.id], ["Path", change.source.path]]);
-      if (!change.applied) report.next(`askill source remove ${rest[0]} --apply`);
+      if (!change.applied) report.next(`askill source remove ${shellQuote(rest[0]!)} --apply`);
       return out(change);
     }
     case "list": {

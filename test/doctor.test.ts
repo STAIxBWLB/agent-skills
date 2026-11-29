@@ -54,9 +54,11 @@ describe("askill doctor", () => {
     const root = join(box.home, ".claude", "skills", "vault-x");
     mkdirSync(root, { recursive: true });
     writeFileSync(join(root, ".vmem-skill.json"), "{}");
+    mkdirSync(join(box.home, ".claude", "skills", "hwp"));
     mkdirSync(join(box.home, ".maru", "skills"), { recursive: true });
     const report = doctor();
     expect(report.checks.find((check) => check.id === "markers")?.message).toContain("claude/vault-x (.vmem-skill.json)");
+    expect(report.checks.find((check) => check.id === "markers")?.message).toContain("claude/hwp (hwp)");
     const legacy = report.checks.find((check) => check.id === "legacy")!;
     expect(legacy.level).toBe("warn");
     expect(legacy.message).toContain("never changes them");
