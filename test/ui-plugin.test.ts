@@ -127,7 +127,10 @@ describe("askill setup console", () => {
       expect(JSON.parse(foreign.out).change).toBe("none");
       writeFileSync(join(plugins, "askill.json"), JSON.stringify({ api: 1, tool: "askill", module: "/elsewhere/plugin.ts", sha256: "0".repeat(64) }));
       const refused = box.run("setup", "console", "--undo", "--json");
-      expect(JSON.parse(refused.err).code).toBe("console_foreign");
+      const err = JSON.parse(refused.err);
+      expect(err.code).toBe("console_foreign");
+      expect(err.message).toContain("askill setup console --undo from that install");
+      expect(err.message).toContain("remove the file by hand");
       expect(existsSync(join(plugins, "askill.json"))).toBe(true);
       expect(box.run("setup", "console", "--root", copy, "--undo", "--json").code).toBe(0);
       expect(existsSync(file)).toBe(false);

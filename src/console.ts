@@ -65,7 +65,7 @@ function checkEntries(file: string): void {
       throw new AskillError("console_unsafe", `${path} must be a real ${kind}, not a link or another entry; move it aside and retry`);
     }
     if (typeof process.getuid === "function" && info.uid !== process.getuid()) {
-      throw new AskillError("console_unsafe", `${path} is owned by another user; acon would refuse it`);
+      throw new AskillError("console_unsafe", `${path} is owned by another user, so acon would refuse it; chown it to the current user or move it aside, then rerun askill setup console --apply`);
     }
   }
 }
@@ -117,7 +117,7 @@ export function undoConsole(options: ConsoleOptions): ConsoleResult {
     const before = readRegistration(file);
     if (!before) return { file, module, change: "none", reason: "no askill console registration" };
     if (before.tool !== "askill" || before.module !== module) {
-      throw new AskillError("console_foreign", `${file} points at ${String(before.module)}, not this install; left as is`);
+      throw new AskillError("console_foreign", `${file} points at ${String(before.module)}, not this install; left as is. Run askill setup console --undo from that install (or with --root <that package root>), or remove the file by hand if that install is gone`);
     }
     unlinkSync(file);
     return { file, module, change: "removed" };
