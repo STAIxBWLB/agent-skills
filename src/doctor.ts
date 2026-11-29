@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { classifySkillTarget, resolveSkillRoots, type SkillHostId } from "@staix/agent-hosts";
+import { classifySkillTarget, EntryRefusal, resolveSkillRoots, type SkillHostId } from "@staix/agent-hosts";
 import { checkEnv } from "./env.ts";
 import { homePaths, shellQuote, userHome, type Env } from "./home.ts";
 import { readActive, readReceipts, skillHosts } from "./setup.ts";
@@ -69,31 +69,82 @@ export function runDoctor(options: DoctorOptions): DoctorReport {
     add({ id: "catalog", level: "fail", message: (error as Error).message });
   }
 
-  for (const link of readActive(home)) {
-    if (link.broken) add({ id: `active:${link.name}`, level: "fail", message: `active/${link.name} points at missing ${link.target}`, next: `askill setup all --skills ${shellQuote(link.name)} --apply` });
+  const known = new Set(catalog?.skills.map((skill) => skill.name) ?? []);
+  try {
+    for (const link of readActive(home)) {
+      if (!link.broken) continue;
+      // A skill still in the catalog can be relinked; one that is gone is unlinked instead.
+      const next = known.has(link.name)
+        ? `askill setup all --skills ${shellQuote(link.name)} --apply`
+        : `askill setup all --skills ${shellQuote(link.name)} --undo`;
+      add({ id: `active:${link.name}`, level: "fail", message: `active/${link.name} points at missing ${link.target}`, next });
+    }
+  } catch (error) {
+    add({ id: "active", level: "fail", message: `${homePaths(home).active} cannot be read: ${(error as Error).message}`, next: "askill doctor" });
   }
 
+  // Each receipt and each host root is checked on its own, so one refusal never hides the other checks.
   const receiptDir = homePaths(home).receipts;
-  for (const receipt of readReceipts(home)) {
-    const kind = classifySkillTarget({ targetPath: receipt.targetPath, host: receipt.host, receiptDir }).kind;
+  let receipts: ReturnType<typeof readReceipts> = [];
+  try {
+    receipts = readReceipts(home);
+  } catch (error) {
+    add({ id: "receipts", level: "fail", message: `${receiptDir} cannot be read: ${(error as Error).message}` });
+  }
+  for (const receipt of receipts) {
+    const id = `receipt:${receipt.host}:${receipt.name}`;
+    const undo = `askill setup ${receipt.host} --skills ${shellQuote(receipt.name)} --undo`;
+    let kind: string;
+    try {
+      kind = classifySkillTarget({ targetPath: receipt.targetPath, host: receipt.host, receiptDir }).kind;
+    } catch (error) {
+      const code = error instanceof EntryRefusal ? error.code : "io_error";
+      const reason = error instanceof EntryRefusal ? error.reason : (error as Error).message;
+      const next = code === "invalid-receipt"
+        ? `mv ${shellQuote(receiptDir)}/skill-*.json somewhere safe after checking which one names ${receipt.name}, then rerun askill doctor`
+        : undo;
+      add({ id, level: "fail", message: `${code}: ${reason}`, next });
+      continue;
+    }
     if (kind !== "owned-symlink") {
-      add({ id: `receipt:${receipt.host}:${receipt.name}`, level: "warn", message: `${receipt.targetPath} is ${kind}, not the link askill recorded`, next: `askill setup ${receipt.host} --skills ${shellQuote(receipt.name)}` });
+      add({ id, level: "warn", message: `${receipt.targetPath} is ${kind}, not the link askill recorded`, next: `askill setup ${receipt.host} --skills ${shellQuote(receipt.name)}` });
     } else if (!existsSync(receipt.targetPath)) {
-      add({ id: `receipt:${receipt.host}:${receipt.name}`, level: "fail", message: `${receipt.targetPath} is a dangling link`, next: `askill setup ${receipt.host} --skills ${shellQuote(receipt.name)} --apply` });
+      add({ id, level: "fail", message: `${receipt.targetPath} is a dangling link`, next: known.has(receipt.name) ? `askill setup ${receipt.host} --skills ${shellQuote(receipt.name)} --apply` : undo });
     }
   }
   if (existsSync(receiptDir)) {
-    const bad = readdirSync(receiptDir).filter((file) => /^skill-.*\.json$/.test(file)).length - readReceipts(home).length;
-    if (bad > 0) add({ id: "receipts", level: "warn", message: `${bad} receipt file(s) in ${receiptDir} could not be read; inspect them before undo` });
+    try {
+      const bad = readdirSync(receiptDir).filter((file) => /^skill-.*\.json$/.test(file)).length - receipts.length;
+      if (bad > 0) add({ id: "receipts", level: "warn", message: `${bad} receipt file(s) in ${receiptDir} could not be read; inspect them before undo` });
+    } catch (error) {
+      add({ id: "receipts", level: "fail", message: `${receiptDir} cannot be read: ${(error as Error).message}` });
+    }
   }
 
   // Sibling tools own their skill directories through a marker; report them so nobody deletes them.
-  const roots = resolveSkillRoots({ env, home: userHome(env), hosts: skillHosts() });
   const markers: string[] = [];
+  let roots: ReturnType<typeof resolveSkillRoots> = { roots: {}, redirects: [], refusals: [] };
+  try {
+    roots = resolveSkillRoots({ env, home: userHome(env), hosts: skillHosts() });
+  } catch (error) {
+    add({ id: "roots", level: "fail", message: `host skill roots cannot be resolved: ${(error as Error).message}` });
+  }
+  for (const refusal of roots.refusals) {
+    add({ id: `root:${refusal.host}`, level: "warn", message: `${refusal.code}: ${refusal.reason}` });
+  }
   for (const [host, list] of Object.entries(roots.roots) as [SkillHostId, string[]][]) {
     const skillRoot = list[0];
-    if (!skillRoot || !existsSync(skillRoot)) continue;
-    for (const entry of readdirSync(skillRoot)) {
+    if (!skillRoot) continue;
+    let entries: string[];
+    try {
+      if (!existsSync(skillRoot)) continue;
+      entries = readdirSync(skillRoot);
+    } catch (error) {
+      add({ id: `root:${host}`, level: "warn", message: `${skillRoot} cannot be read: ${(error as Error).message}`, next: `askill setup ${host}` });
+      continue;
+    }
+    let refused: string | undefined;
+    for (const entry of entries) {
       try {
         // hwp installs its skill itself without an agent-hosts marker; treat its entry as tool-owned.
         if (entry === "hwp") {
@@ -102,9 +153,13 @@ export function runDoctor(options: DoctorOptions): DoctorReport {
         }
         const kind = classifySkillTarget({ targetPath: join(skillRoot, entry) });
         if (kind.kind === "tool-marker") markers.push(`${host}/${entry} (${kind.marker})`);
-      } catch {
-        // An entry that cannot be inspected safely is not a marker.
+      } catch (error) {
+        // A redirected root (for example a symlinked ~/.claude) refuses every entry the same way; report it once.
+        refused ??= error instanceof EntryRefusal ? `${error.code}: ${error.reason}` : (error as Error).message;
       }
+    }
+    if (refused) {
+      add({ id: `root:${host}`, level: "warn", message: `${skillRoot} cannot be inspected safely (${refused}); askill setup refuses to write there`, next: `askill setup ${host} --root <physical skill directory>` });
     }
   }
   if (markers.length) add({ id: "markers", level: "ok", message: `tool-owned skills left untouched: ${markers.join(", ")}` });
@@ -117,7 +172,12 @@ export function runDoctor(options: DoctorOptions): DoctorReport {
     add({ id: "sources", level: "fail", message: (error as Error).message });
   }
 
-  const requires = (JSON.parse(readFileSync(join(root, "manifest.json"), "utf8")) as { requires?: Record<string, string> }).requires ?? {};
+  let requires: Record<string, string> = {};
+  try {
+    requires = (JSON.parse(readFileSync(join(root, "manifest.json"), "utf8")) as { requires?: Record<string, string> }).requires ?? {};
+  } catch (error) {
+    add({ id: "requires", level: "fail", message: `${join(root, "manifest.json")} cannot be read: ${(error as Error).message}`, next: "reinstall @staix/agent-skills" });
+  }
   if (requires.vmem) {
     const version = (options.vmemVersion ?? installedVmem)();
     if (version === null) add({ id: "vmem", level: "warn", message: `vmem is not installed; vault skills need vmem ${requires.vmem}` });
@@ -129,7 +189,7 @@ export function runDoctor(options: DoctorOptions): DoctorReport {
   if (status.state === "ready") add({ id: "env", level: "ok", message: `shared env ${status.hash} is current` });
   else add({ id: "env", level: "warn", message: `shared env is ${status.state} (want ${status.hash}, current ${status.current ?? "none"})`, next: "askill env sync --apply" });
 
-  // Legacy Maru skills are read, never written. The wording is proposed in the PR for owner review.
+  // Legacy Maru skills are read, never written. Owner-approved wording (#179 Decisions).
   const legacy = join(userHome(env), ".maru", "skills");
   if (existsSync(legacy)) {
     add({ id: "legacy", level: "warn", message: `legacy Maru skills found at ${legacy}; askill reads them only and never changes them. To keep a custom skill from there, register its folder with askill source add <id> <folder> --tier local --apply` });

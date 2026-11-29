@@ -162,4 +162,28 @@ describe("askill source", () => {
     const r = box.run("source", "add", "sp", spaced);
     expect(r.out).toContain(`'${spaced}'`);
   });
+
+  test("a core-override that fails to load gives source_error, not unknown_skill; list exits 1 with the bare array", () => {
+    const dir = join(box.base, "broken-checkout");
+    mkdirSync(dir);
+    writeFileSync(join(dir, "manifest.json"), JSON.stringify({ skills: [{ name: "beta", path: "skills/beta" }] }));
+    writeSkill(join(dir, "skills"), "beta");
+    addSource(box.skills, "dev", dir, "core-override", true);
+    writeFileSync(join(dir, "manifest.json"), "{ broken");
+
+    const resolved = box.run("resolve", "yunmun", "--json");
+    expect(resolved.code).toBe(1);
+    const err = JSON.parse(resolved.err);
+    expect(err.code).toBe("source_error");
+    expect(err.message).toContain('source "dev"');
+    expect(err.next).toBe("askill doctor");
+
+    const setup = box.run("setup", "claude", "--skills", "yunmun", "--json");
+    expect(JSON.parse(setup.err).code).toBe("source_error");
+
+    const list = box.run("list", "--json");
+    expect(list.code).toBe(1);
+    expect(Array.isArray(JSON.parse(list.out))).toBe(true);
+    expect(JSON.parse(list.err.trim().split("\n")[0]!).code).toBe("source_error");
+  });
 });

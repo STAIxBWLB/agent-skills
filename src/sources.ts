@@ -132,7 +132,7 @@ export interface DirtyReport {
 /** Uncommitted git changes in each registered source; a non-git source reports `git: false`. */
 export function sourceDirty(home: string): DirtyReport[] {
   return loadSources(home).map(({ id, path }) => {
-    const r = Bun.spawnSync(["git", "-C", path, "status", "--porcelain=v1", "--untracked-files=normal"], { stderr: "pipe" });
+    const r = Bun.spawnSync(["git", "--no-optional-locks", "-C", path, "status", "--porcelain=v1", "--untracked-files=normal", "--", "."], { stderr: "pipe" });
     if (r.exitCode !== 0) return { id, path, git: false, dirty: false, changes: [] };
     const changes = r.stdout.toString().split("\n").filter(Boolean);
     return { id, path, git: true, dirty: changes.length > 0, changes };
@@ -183,4 +183,16 @@ export function activeCatalog(root: string, home: string, sources: SourceEntry[]
     return { ...skill, installable: false, reason, ...(next ? { next } : {}) };
   });
   return { skills: all, all, duplicates, errors };
+}
+
+/**
+ * The error for a skill name the catalog does not have. When a source failed to load, the name may
+ * live in that source, so the failure names the source instead of calling the skill unknown.
+ */
+export function missingSkill(catalog: Pick<ActiveCatalog, "errors">, name: string): AskillError {
+  if (catalog.errors.length) {
+    const detail = catalog.errors.map((error) => `source "${error.source}": ${error.message}`).join("; ");
+    return new AskillError("source_error", `"${name}" was not found, and ${catalog.errors.length} source(s) failed to load: ${detail}`, "askill doctor");
+  }
+  return new AskillError("unknown_skill", `Unknown skill "${name}"; run \`askill list\` to see available skills`, "askill list");
 }

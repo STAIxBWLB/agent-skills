@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { activeCatalog, addSource, applySetup, meetsFloor, planSetup, runDoctor } from "../src/index.ts";
 import { repoRoot, sandbox, writeSkill, type Sandbox } from "./helpers.ts";
@@ -62,5 +62,43 @@ describe("askill doctor", () => {
     const legacy = report.checks.find((check) => check.id === "legacy")!;
     expect(legacy.level).toBe("warn");
     expect(legacy.message).toContain("never changes them");
+  });
+
+  test("a symlinked host root is reported per root, and the other checks still run", () => {
+    const real = join(box.base, "dotfiles-claude");
+    mkdirSync(join(real, "skills", "x"), { recursive: true });
+    symlinkSync(real, join(box.home, ".claude"));
+    const report = doctor();
+    const root = report.checks.find((check) => check.id === "root:claude");
+    expect(root?.level).toBe("warn");
+    expect(root?.message).toContain("unsafe-path");
+    expect(report.checks.some((check) => check.id === "vmem")).toBe(true);
+    expect(report.checks.some((check) => check.id === "env")).toBe(true);
+  });
+
+  test("an invalid receipt becomes a receipt check with a next step, not a catalog_error", () => {
+    applySetup(planSetup({ target: "claude", catalog: activeCatalog(repoRoot, box.skills), home: box.skills, env: box.env, skills: ["yunmun"] }), box.skills);
+    const dir = join(box.skills, "receipts");
+    const file = readdirSync(dir).find((name) => name.endsWith(".json"))!;
+    const value = JSON.parse(readFileSync(join(dir, file), "utf8"));
+    value.installed.link = "/absolute/not/allowed";
+    writeFileSync(join(dir, file), JSON.stringify(value));
+    const report = doctor();
+    const check = report.checks.find((c) => c.id === "receipt:claude:yunmun")!;
+    expect(check.level).toBe("fail");
+    expect(check.message).toContain("invalid-receipt");
+    expect(check.next).toContain("mv ");
+    expect(report.checks.find((c) => c.id === "catalog")?.level).toBe("ok");
+    const r = box.run("doctor", "--json");
+    expect(r.code).toBe(1);
+    expect(JSON.parse(r.out).checks.some((c: { id: string }) => c.id === "env")).toBe(true);
+  });
+
+  test("a broken active link for a skill gone from the catalog suggests --undo", () => {
+    const extra = join(box.base, "extra"); writeSkill(extra, "solo");
+    addSource(box.skills, "extra", extra, "private", true);
+    applySetup(planSetup({ target: "claude", catalog: activeCatalog(repoRoot, box.skills), home: box.skills, env: box.env, skills: ["solo"] }), box.skills);
+    rmSync(join(extra, "solo"), { recursive: true });
+    expect(doctor().checks.find((c) => c.id === "active:solo")?.next).toBe("askill setup all --skills solo --undo");
   });
 });

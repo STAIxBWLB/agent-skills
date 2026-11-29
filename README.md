@@ -32,6 +32,8 @@ The repository is also the Bun package `@staix/agent-skills` with the
   the `vmem` floor and env readiness; exits 1 on a failure
 
 Commands that write preview by default and write only with `--apply`.
+`setup --undo` is the exception: it removes owned links right away, without
+a preview, and only links askill recorded and nobody changed.
 Run `askill help <command>` for flags. Run `pnpm install` then
 `bun run check` (TypeScript, `bun test`, `make skills-verify`).
 

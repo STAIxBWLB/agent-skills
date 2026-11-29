@@ -6,7 +6,7 @@ import {
 } from "@staix/agent-hosts";
 import type { CatalogSkill } from "./catalog.ts";
 import { AskillError, ensureHome, homePaths, physical, shellQuote, swapSymlink, userHome, withLock, writeAtomic, type Env } from "./home.ts";
-import type { ActiveCatalog } from "./sources.ts";
+import { missingSkill, type ActiveCatalog } from "./sources.ts";
 
 /** Hosts askill knows of that @staix/agent-hosts does not list in SKILL_HOSTS yet. */
 export const UNSUPPORTED_HOSTS = ["kimi", "jcode", "agy"] as const;
@@ -82,7 +82,7 @@ function selectSkills(catalog: ActiveCatalog, names?: string[]): CatalogSkill[] 
   if (!names) return [...catalog.skills];
   return names.map((name) => {
     const skill = catalog.skills.find((entry) => entry.name === name);
-    if (!skill) throw new AskillError("unknown_skill", `Unknown skill "${name}"`, "askill list");
+    if (!skill) throw missingSkill(catalog, name);
     return skill;
   });
 }

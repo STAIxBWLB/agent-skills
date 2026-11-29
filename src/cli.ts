@@ -11,7 +11,7 @@ import { runDoctor } from "./doctor.ts";
 import { AskillError, shellQuote, skillsHome } from "./home.ts";
 import { resolveSkill } from "./resolve.ts";
 import { applySetup, planSetup, undoSetup, type SetupRow } from "./setup.ts";
-import { activeCatalog, addSource, loadSources, removeSource, sourceDirty, SOURCE_TIERS, type RegisteredTier } from "./sources.ts";
+import { activeCatalog, addSource, missingSkill, loadSources, removeSource, sourceDirty, SOURCE_TIERS, type RegisteredTier } from "./sources.ts";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const envDir = join(root, "envs", "default");
@@ -216,15 +216,18 @@ export async function main(argv: string[]): Promise<number> {
           ["Name", "Source", "Description"],
           catalog.skills.map((skill) => [skill.name, skill.installable ? skill.source : `${skill.source} (blocked)`, skill.reason ?? skill.description]),
         );
-        for (const error of catalog.errors) report.bullet("fail", `source ${error.source}: ${error.message}`);
-        return out(catalog.skills);
+        out(catalog.skills);
+        // stdout keeps the bare array; a source that failed to load is reported on stderr and fails the run.
+        for (const error of catalog.errors) fail(io, "source_error", `source "${error.source}": ${error.message}`, EXIT.fail, "askill doctor");
+        return catalog.errors.length ? EXIT.fail : EXIT.ok;
       }
       case "resolve": {
         const problem = arity(1, "a skill name");
         if (problem) return usageError(io, problem, command);
         const home = skillsHome();
-        const skill = resolveSkill(activeCatalog(root, home), args[0]!, home);
-        if (!skill) return fail(io, "unknown_skill", `Unknown skill "${args[0]}"; run \`askill list\` to see available skills`, EXIT.fail, "askill list");
+        const catalog = activeCatalog(root, home);
+        const skill = resolveSkill(catalog, args[0]!, home);
+        if (!skill) throw missingSkill(catalog, args[0]!);
         report.header("askill", skill.name).kv([
           ["SKILL.md", skill.skillMd], ["Directory", skill.dir], ["Source", skill.source], ["Environment", skill.envPath],
         ]);
