@@ -23,10 +23,7 @@ export function selectHosts(target: string): SkillHostId[] {
   if ((UNSUPPORTED_HOSTS as readonly string[]).includes(target)) {
     throw new AskillError("unsupported_host", `@staix/agent-hosts has no skill root for "${target}" yet; use one of ${skillHosts().join(", ")}`);
   }
-  if (target === "console") {
-    throw new AskillError("not_available", "The console target arrives with the acon plugin; use a host name or all");
-  }
-  throw new AskillError("usage", `Unknown host "${target}"; use one of ${[...skillHosts(), "all"].join(", ")}`);
+  throw new AskillError("usage", `Unknown host "${target}"; use one of ${[...skillHosts(), "all", "console"].join(", ")}`);
 }
 
 export interface SetupOptions {

@@ -10,6 +10,7 @@ import { checkEnv, syncEnv } from "./env.ts";
 import { runDoctor } from "./doctor.ts";
 import { AskillError, shellQuote, skillsHome } from "./home.ts";
 import { resolveSkill } from "./resolve.ts";
+import { applyConsole, planConsole, undoConsole } from "./console.ts";
 import { applySetup, planSetup, setupCommand, undoSetup, type SetupRow } from "./setup.ts";
 import { activeCatalog, addSource, missingSkill, loadSources, removeSource, sourceDirty, SOURCE_TIERS, type RegisteredTier } from "./sources.ts";
 
@@ -47,11 +48,14 @@ const HELP: Record<string, CommandHelp> = {
     examples: ["askill source add mine /abs/path/to/agent-skills --tier core-override --apply"],
   },
   setup: {
-    usage: ["askill setup <host|all> [--skills <csv>] [--root <abs>] [--retarget] [--apply|--undo] [--json]"],
-    summary: "Preview, link or unlink skills in host skill roots",
+    usage: [
+      "askill setup <host|all> [--skills <csv>] [--root <abs>] [--retarget] [--apply|--undo] [--json]",
+      "askill setup console [--root <abs>] [--apply|--undo] [--json]",
+    ],
+    summary: "Link skills into host skill roots, or register the acon plugin",
     flags: [
       ["--skills <csv>", "Only these skills (default: all installable)"],
-      ["--root <abs>", "Use this skill root for one host"],
+      ["--root <abs>", "One host's skill root; console: a package"],
       ["--retarget", "Move links recorded under another root"],
       APPLY_FLAG,
       ["--undo", "Remove owned, unmodified links from receipts"],
@@ -241,6 +245,23 @@ export async function main(argv: string[]): Promise<number> {
         if (problem) return usageError(io, problem, command);
         if (values.apply && values.undo) return usageError(io, "--apply and --undo cannot be combined", command);
         const home = skillsHome();
+        if (args[0] === "console") {
+          if (values.skills || values.retarget) return usageError(io, "setup console takes only --root, --apply, --undo and --json", command);
+          if (values.undo) {
+            const result = undoConsole({ home, root: values.root });
+            report.header("askill", "Console undo").kv([["Registration", result.file], ["Change", result.change], ["Reason", result.reason ?? ""]], 2, { omitEmpty: true });
+            return out(result);
+          }
+          const plan = planConsole({ home, root: values.root });
+          if (!values.apply) {
+            report.header("askill", "Console preview").kv([["Registration", plan.file], ["Module", plan.module], ["Change", plan.change]]);
+            if (plan.change !== "unchanged") report.next(`askill ${argv.filter((arg) => arg !== "--json").map(shellQuote).join(" ")} --apply`);
+            return out({ mode: plan.mode, file: plan.file, module: plan.module, change: plan.change });
+          }
+          const result = applyConsole(plan);
+          report.header("askill", "Console apply").kv([["Registration", result.file], ["Module", result.module], ["Change", result.change]]);
+          return out(result);
+        }
         const skills = values.skills?.split(",").map((skill) => skill.trim()).filter(Boolean);
         if (values.undo) {
           const result = undoSetup({ target: args[0]!, home, skills, root: values.root });

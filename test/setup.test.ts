@@ -91,7 +91,6 @@ describe("askill setup", () => {
       expect(r.code).toBe(1);
       expect(JSON.parse(r.err).code).toBe("unsupported_host");
     }
-    expect(JSON.parse(box.run("setup", "console", "--json").err).code).toBe("not_available");
     expect(box.run("setup", "nope", "--json").code).toBe(2);
   });
 

@@ -28,6 +28,12 @@ The repository is also the Bun package `@staix/agent-skills` with the
   are left alone, and a name offered by two sources is refused
 - `askill env check|sync [--apply]`: build `envs/default/` into
   `env/<hash>/` and flip `env/current`
+- `askill setup console [--root <abs>] [--apply|--undo]`: register the acon
+  plugin (`@staix/agent-skills/ui-plugin`, panels Overview, Catalog, Sources
+  and Sync) at `$AGENTHUB_HOME/console/plugins/askill.json`, or
+  `askill@<version>.json` for the package at `--root`. Re-run it after an
+  upgrade, because acon refuses a module whose hash has changed. Sync in the
+  console always previews first, and writes only after you confirm.
 - `askill doctor [--json]`: links, receipts, duplicates, dirty sources,
   the `vmem` floor and env readiness; exits 1 on a failure
 
