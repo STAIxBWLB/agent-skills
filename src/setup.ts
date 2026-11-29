@@ -5,7 +5,7 @@ import {
   type SkillEntryPlan, type SkillHostId,
 } from "@staix/agent-hosts";
 import type { CatalogSkill } from "./catalog.ts";
-import { AskillError, ensureHome, homePaths, physical, shellQuote, swapSymlink, userHome, withLock, writeAtomic, type Env } from "./home.ts";
+import { AskillError, ensureHome, homePaths, insideMaru, physical, shellQuote, swapSymlink, userHome, withLock, writeAtomic, type Env } from "./home.ts";
 import { missingSkill, type ActiveCatalog } from "./sources.ts";
 
 /** Hosts askill knows of that @staix/agent-hosts does not list in SKILL_HOSTS yet. */
@@ -60,17 +60,36 @@ function checkRoot(root: string, hosts: SkillHostId[]): string {
   return physical(root);
 }
 
+/** A refusal row for a host root that resolves into `~/.maru`, or undefined when the root is elsewhere. */
+export function maruRow(host: SkillHostId, given: string, root: string, env: Env): SetupRow | undefined {
+  const maru = insideMaru(root, env);
+  if (!maru) return undefined;
+  const via = given === root ? root : `${given}, which resolves to ${root}`;
+  return {
+    host, name: "*", root, change: "refused", code: "maru_root",
+    reason: `${host}'s skill root is ${via}, inside ${maru}; askill never writes under ~/.maru`,
+    next: `point ${host}'s skill root elsewhere, or use askill setup ${host} --root <dir outside ~/.maru>`,
+  };
+}
+
 function hostRoots(hosts: SkillHostId[], env: Env, root?: string): { roots: Map<SkillHostId, string>; refused: SetupRow[] } {
   const roots = new Map<SkillHostId, string>();
   const refused: SetupRow[] = [];
+  const add = (host: SkillHostId, given: string) => {
+    const real = physical(given);
+    const maru = maruRow(host, given, real, env);
+    if (maru) refused.push(maru);
+    else roots.set(host, real);
+  };
   if (root !== undefined) {
-    roots.set(hosts[0]!, checkRoot(root, hosts));
+    checkRoot(root, hosts);
+    add(hosts[0]!, root);
     return { roots, refused };
   }
   const resolved = resolveSkillRoots({ env, home: userHome(env), hosts });
   for (const host of hosts) {
     const first = resolved.roots[host]?.[0];
-    if (first) roots.set(host, physical(first));
+    if (first) add(host, first);
   }
   for (const refusal of resolved.refusals) {
     refused.push({ host: refusal.host as SkillHostId, name: "*", root: "-", change: "refused", code: refusal.code, reason: refusal.reason });
@@ -95,6 +114,12 @@ export function planSetup(options: SetupOptions): SetupPlan {
   const receiptDir = homePaths(options.home).receipts;
   const { roots, refused } = hostRoots(hosts, env, options.root);
   const rows: SetupRow[] = [...refused];
+  // Without --skills a failed source would plan nothing and look like success; report each one.
+  if (!options.skills) {
+    for (const error of options.catalog.errors) {
+      rows.push({ host: hosts[0]!, name: `source:${error.source}`, root: "-", change: "refused", code: "source_error", reason: error.message, next: "askill doctor" });
+    }
+  }
   const plans: SetupPlan["plans"] = [];
   for (const [host, root] of roots) {
     for (const skill of skills) {
@@ -138,6 +163,7 @@ export function rowNext(row: Pick<SetupRow, "host" | "name" | "code">): string |
 }
 
 function refusedRow(row: SetupRow, error: unknown): SetupRow {
+  if (error instanceof AskillError) return { ...row, change: "refused", code: error.code, reason: error.message, next: error.next };
   const refusal = error instanceof EntryRefusal ? error : undefined;
   const code = refusal?.code ?? "io_error";
   const reason = refusal ? refusal.reason : `${(error as Error).message}; check permissions on ${row.root} and the skills home, then retry`;
@@ -148,13 +174,20 @@ function refusedRow(row: SetupRow, error: unknown): SetupRow {
  * askill's own record of the `active/<name>` links it created. A link is replaced or removed only
  * when it is still the symlink recorded here; anything else in `active/` belongs to someone else.
  */
-function activeLedger(home: string): Record<string, string> {
+/** The ledger, `{}` when absent. A corrupt ledger is refused rather than read as empty. */
+export function activeLedger(home: string): Record<string, string> {
+  const file = join(home, "active.json");
+  if (!existsSync(file)) return {};
+  let value: unknown;
   try {
-    const value = JSON.parse(readFileSync(join(home, "active.json"), "utf8"));
-    return value && typeof value === "object" && !Array.isArray(value) ? value : {};
-  } catch {
-    return {};
+    value = JSON.parse(readFileSync(file, "utf8"));
+  } catch (error) {
+    throw new AskillError("invalid_active", `${file} cannot be read: ${(error as Error).message}`, `mv ${shellQuote(file)} ${shellQuote(`${file}.invalid`)}`);
   }
+  if (!value || typeof value !== "object" || Array.isArray(value) || !Object.values(value).every((v) => typeof v === "string")) {
+    throw new AskillError("invalid_active", `${file} is not a { name: path } object`, `mv ${shellQuote(file)} ${shellQuote(`${file}.invalid`)}`);
+  }
+  return value as Record<string, string>;
 }
 
 function ownedActive(home: string, name: string, ledger: Record<string, string>): boolean | "absent" {
@@ -245,12 +278,17 @@ export function readReceipts(home: string, hosts: SkillHostId[] = skillHosts()):
 export function undoSetup(options: Omit<SetupOptions, "catalog" | "retarget">): SetupResult {
   const hosts = selectHosts(options.target);
   const root = options.root === undefined ? undefined : checkRoot(options.root, hosts);
+  if (root !== undefined) {
+    const maru = maruRow(hosts[0]!, options.root!, root, options.env ?? process.env);
+    if (maru) return { mode: "undo", rows: [maru] };
+  }
   if (!existsSync(options.home)) return { mode: "undo", rows: [] };
   return withSetupLock(options.home, () => undoLocked(options, hosts, root));
 }
 
 function undoLocked(options: Omit<SetupOptions, "catalog" | "retarget">, hosts: SkillHostId[], root: string | undefined): SetupResult {
   const receiptDir = homePaths(options.home).receipts;
+  const env = options.env ?? process.env;
   const rows: SetupRow[] = [];
   const undone = new Set<string>();
   for (const receipt of readReceipts(options.home, hosts)) {
@@ -258,6 +296,11 @@ function undoLocked(options: Omit<SetupOptions, "catalog" | "retarget">, hosts: 
     const recorded = resolve(receipt.targetPath, "..");
     if (root !== undefined && root !== recorded) continue;
     const row: SetupRow = { host: receipt.host, name: receipt.name, root: recorded, change: "unchanged" };
+    const maru = maruRow(receipt.host, recorded, physical(recorded), env);
+    if (maru) {
+      rows.push({ ...maru, name: receipt.name });
+      continue;
+    }
     try {
       const result = undoSkillEntry({ host: receipt.host, root: recorded, name: receipt.name, receiptDir });
       rows.push({ ...row, change: result.change, code: result.code });

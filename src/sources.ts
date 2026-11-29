@@ -89,7 +89,7 @@ export function addSource(home: string, id: string, path: string, tier: Register
   checkAddable(loadSources(home), id, tier);
   const source: SourceEntry = { id, path: physical(path), tier };
   if (tier === "core-override" && !existsSync(`${source.path}/manifest.json`)) {
-    throw new AskillError("invalid_source", `A core-override source needs manifest.json; ${source.path} is not an agent-skills checkout`);
+    throw new AskillError("invalid_source", `A core-override source needs manifest.json; ${source.path} is not an agent-skills checkout. Point at the root of an agent-skills checkout, or use --tier local for a skill folder`, `askill source add ${shellQuote(id)} ${shellQuote(source.path)} --tier local --apply`);
   }
   const skills = loadSourceDir(source.path, id, tier).skills.map((skill) => skill.name);
   if (skills.length === 0) {

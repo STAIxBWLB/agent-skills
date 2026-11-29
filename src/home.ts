@@ -31,6 +31,15 @@ export function userHome(env: Env = process.env): string {
 }
 
 /**
+ * When `path` (already physical) is `~/.maru` or inside it, the physical `~/.maru`; else undefined.
+ * askill never writes there (#179): a host root that resolves into it is refused, whatever symlink led there.
+ */
+export function insideMaru(path: string, env: Env = process.env): string | undefined {
+  const maru = physical(join(userHome(env), ".maru"));
+  return path === maru || path.startsWith(`${maru}/`) ? maru : undefined;
+}
+
+/**
  * `$AGENTHUB_HOME/skills`, default `~/.agenthub/skills`. A relative `AGENTHUB_HOME` is refused,
  * as @staix/agent-hosts refuses a relative host override. Nothing here resolves under `~/.maru`.
  */

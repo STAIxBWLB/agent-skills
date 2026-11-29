@@ -160,4 +160,53 @@ for (let i = 0; i < 6; i++) {
     expect(active).toBe(receipt);
     expect(host).toBe(receipt);
   });
+
+  test("a host root that resolves into ~/.maru is refused as maru_root; apply and undo leave .maru byte-identical", () => {
+    const maru = join(box.home, ".maru", "skills");
+    mkdirSync(join(maru, "yunmun"), { recursive: true });
+    writeFileSync(join(maru, "yunmun", "SKILL.md"), "maru's own copy\n");
+    mkdirSync(join(box.home, ".qwen"), { recursive: true });
+    symlinkSync(maru, join(box.home, ".qwen", "skills"));
+    const snapshot = () => Bun.spawnSync(["sh", "-c", `cd "${join(box.home, ".maru")}" && find . -print | sort && find . -type f -exec cat {} +`]).stdout.toString();
+    const before = snapshot();
+
+    const preview = planSetup({ target: "qwen", catalog: activeCatalog(repoRoot, box.skills), home: box.skills, env: box.env });
+    expect(preview.plans).toEqual([]);
+    const row = preview.rows.find((r) => r.code === "maru_root")!;
+    expect(row.reason).toContain(join(box.home, ".qwen", "skills"));
+    expect(row.next).toContain("--root <dir outside ~/.maru>");
+
+    const apply = box.run("setup", "all", "--apply", "--json");
+    expect(JSON.parse(apply.out).rows.some((r: { host: string; code?: string }) => r.host === "qwen" && r.code === "maru_root")).toBe(true);
+    expect(box.run("setup", "qwen", "--root", maru, "--apply", "--json").code).toBe(1);
+    box.run("setup", "all", "--undo", "--json");
+    box.run("setup", "qwen", "--root", maru, "--undo", "--json");
+    expect(snapshot()).toBe(before);
+
+    const doctor = JSON.parse(box.run("doctor", "--json").out);
+    const check = doctor.checks.find((c: { id: string }) => c.id === "root:qwen");
+    expect(check.message).toContain("maru_root");
+    expect(check.next).not.toContain("<physical");
+  });
+
+  test("without --skills, a source that failed to load is a refused source_error row", () => {
+    const dir = join(box.base, "co");
+    writeSkill(join(dir, "skills"), "beta");
+    writeFileSync(join(dir, "manifest.json"), JSON.stringify({ skills: [{ name: "beta", path: "skills/beta" }] }));
+    addSource(box.skills, "dev", dir, "core-override", true);
+    writeFileSync(join(dir, "manifest.json"), "{ broken");
+    const r = box.run("setup", "claude", "--json");
+    const rows = JSON.parse(r.out).rows;
+    expect(rows.some((row: { code?: string; name: string }) => row.code === "source_error" && row.name === "source:dev")).toBe(true);
+  });
+
+  test("a corrupt active.json is refused on apply and reported by doctor, never read as empty", () => {
+    mkdirSync(box.skills, { recursive: true });
+    writeFileSync(join(box.skills, "active.json"), "{ not json");
+    const result = applySetup(plan(["yunmun"]), box.skills);
+    expect(result.rows[0]!.code).toBe("invalid_active");
+    const doctor = JSON.parse(box.run("doctor", "--json").out);
+    const check = doctor.checks.find((c: { id: string }) => c.id === "active-ledger");
+    expect(check.next).toContain("active.json.invalid");
+  });
 });

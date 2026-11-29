@@ -2,8 +2,8 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { classifySkillTarget, EntryRefusal, resolveSkillRoots, type SkillHostId } from "@staix/agent-hosts";
 import { checkEnv } from "./env.ts";
-import { homePaths, shellQuote, userHome, type Env } from "./home.ts";
-import { readActive, readReceipts, skillHosts } from "./setup.ts";
+import { AskillError, homePaths, physical, shellQuote, userHome, type Env } from "./home.ts";
+import { activeLedger, maruRow, readActive, readReceipts, skillHosts } from "./setup.ts";
 import { activeCatalog, sourceDirty } from "./sources.ts";
 
 export type CheckLevel = "ok" | "warn" | "fail";
@@ -159,8 +159,16 @@ export function runDoctor(options: DoctorOptions): DoctorReport {
       }
     }
     if (refused) {
-      add({ id: `root:${host}`, level: "warn", message: `${skillRoot} cannot be inspected safely (${refused}); askill setup refuses to write there`, next: `askill setup ${host} --root <physical skill directory>` });
+      const real = physical(skillRoot);
+      const maru = maruRow(host, skillRoot, real, env);
+      if (maru) add({ id: `root:${host}`, level: "warn", message: `maru_root: ${maru.reason}`, next: maru.next });
+      else add({ id: `root:${host}`, level: "warn", message: `${skillRoot} is reached through a link (${refused}); askill links skills only at the physical path`, next: `askill setup ${host} --root ${shellQuote(real)}` });
     }
+  }
+  try {
+    activeLedger(home);
+  } catch (error) {
+    add({ id: "active-ledger", level: "warn", message: (error as Error).message, next: (error as AskillError).next });
   }
   if (markers.length) add({ id: "markers", level: "ok", message: `tool-owned skills left untouched: ${markers.join(", ")}` });
 

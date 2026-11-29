@@ -87,7 +87,10 @@ describe("askill source", () => {
     expect(() => addSource(box.skills, "dev2", dir, "core-override", true)).toThrow("already overrides core");
     removeSource(box.skills, "dev", true);
     const plain = join(box.base, "plain"); writeSkill(plain, "z");
-    expect(() => addSource(box.skills, "p", plain, "core-override", false)).toThrow("manifest.json");
+    let refusal: { message: string; next?: string } | undefined;
+    try { addSource(box.skills, "p", plain, "core-override", false); } catch (error) { refusal = error as typeof refusal; }
+    expect(refusal!.message).toContain("use --tier local for a skill folder");
+    expect(refusal!.next).toBe(`askill source add p ${plain} --tier local --apply`);
   });
 
   test("dirty reports uncommitted git changes (AC3)", () => {
