@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, readdirSync, readFileSync, readlinkSync, rmSync } from "node:fs";
+import { closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readdirSync, readFileSync, readlinkSync, rmSync } from "node:fs";
 import { basename, isAbsolute, join, resolve } from "node:path";
 import {
   applySkillEntry, classifySkillTarget, EntryRefusal, planSkillEntry, resolveSkillRoots, SKILL_HOSTS, undoSkillEntry,
@@ -309,13 +309,13 @@ function applyLocked(preview: SetupPlan, home: string, env: Env): SetupResult {
     let publishedLedger = false;
     let hostAttempted = false;
     let previousHost: ReturnType<typeof pathIdentity>;
-    let previousReceipt: ReturnType<typeof pathIdentity>;
+    let previousReceipt: Buffer | undefined;
     try {
       const foreign = activeForeign(home, skill.name, ledger);
       if (foreign) throw foreign;
       if (ownedActive(home, skill.name, ledger) === true) previousLink = readlinkSync(link);
       previousHost = pathIdentity(plan.targetPath);
-      previousReceipt = pathIdentity(receiptFile);
+      previousReceipt = receiptBytes(receiptFile);
       ensureHome(homePaths(home).receipts);
       if (previousLink !== skill.dir) {
         swapSymlink(link, skill.dir);
@@ -339,10 +339,10 @@ function applyLocked(preview: SetupPlan, home: string, env: Env): SetupResult {
       // agent-hosts can refuse after renaming the link, leaving its recovery receipt in place.
       let recoveringHost = hostAttempted;
       try {
-        if (hostAttempted && (pathIdentity(plan.targetPath) !== previousHost || pathIdentity(receiptFile) !== previousReceipt)) {
+        if (hostAttempted && (pathIdentity(plan.targetPath) !== previousHost || !receiptUnchanged(receiptFile, previousReceipt))) {
           const target = classifySkillTarget({ targetPath: plan.targetPath, host: row.host, receiptDir: homePaths(home).receipts });
           if (target.kind !== "owned-symlink" || physical(resolve(row.root, target.link)) !== physical(skill.dir)) {
-            throw new Error(`${plan.targetPath} changed and its ownership or source could not be confirmed`);
+            throw new Error(`${plan.targetPath} could not be verified as an owned link to the requested source`);
           }
           changed = true;
           rows.push({ ...failure, reason: `${failure.reason}; the new host link and matching active state are in place`, next: retry });
@@ -378,6 +378,28 @@ function pathIdentity(path: string): string | undefined {
   const stat = lstatSync(path, { throwIfNoEntry: false });
   if (!stat) return undefined;
   return JSON.stringify([stat.dev, stat.ino, stat.birthtimeMs, stat.isSymbolicLink() ? readlinkSync(path) : null]);
+}
+
+/** Receipt recovery can atomically republish the original bytes with a new inode. */
+function receiptUnchanged(file: string, before: Buffer | undefined): boolean {
+  const after = receiptBytes(file);
+  return before === undefined ? after === undefined : after?.equals(before) === true;
+}
+
+function receiptBytes(file: string): Buffer | undefined {
+  let fd;
+  try {
+    fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  }
+  try {
+    if (!fstatSync(fd).isFile()) throw new Error(`${file} is not a regular receipt file`);
+    return readFileSync(fd);
+  } finally {
+    closeSync(fd);
+  }
 }
 
 /** `file` is the receipt's own path, so a recovery step can name exactly that file. */

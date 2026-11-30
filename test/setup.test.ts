@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { activeCatalog, addSource, applySetup, planSetup, undoSetup } from "../src/index.ts";
 import { setupWrites } from "../src/setup.ts";
 import { repoRoot, sandbox, treeSnapshot, writeSkill, type Sandbox } from "./helpers.ts";
@@ -552,6 +552,77 @@ test("ledger write failure rolls back the active link before touching the host",
     hook.mockRestore();
   }
 });
+
+test.each(["restored receipt", "pending receipt", "unreadable receipt"])(
+  "failed replace distinguishes an unchanged host link with a %s", (scenario) => {
+    expect(applySetup(plan(["yunmun"]), box.skills).rows[0]?.change).toBe("add");
+    const host = join(box.claudeRoot, "yunmun");
+    const active = join(box.skills, "active", "yunmun");
+    const ledger = join(box.skills, "active.json");
+    const originalActive = readlinkSync(active);
+    const originalLedger = readFileSync(ledger, "utf8");
+    const originalHost = lstatSync(host);
+    const oldTarget = readlinkSync(host);
+    const dir = join(box.skills, "receipts");
+    const file = join(dir, readdirSync(dir)[0]!);
+    const oldReceipt = readFileSync(file);
+    const oldInode = lstatSync(file).ino;
+
+    const source = join(box.base, "override");
+    const newSkill = writeSkill(join(source, "skills"), "yunmun");
+    writeFileSync(join(source, "manifest.json"), JSON.stringify({ skills: [{ name: "yunmun", path: "skills/yunmun", tags: [] }] }));
+    addSource(box.skills, "override", source, "core-override", true, box.env);
+    const preview = plan(["yunmun"]);
+    expect(preview.rows[0]?.change).toBe("replace");
+
+    const hook = spyOn(setupWrites, "applySkillEntry").mockImplementationOnce(() => {
+      if (scenario === "unreadable receipt") {
+        rmSync(file);
+        mkdirSync(file);
+      } else {
+        let bytes = oldReceipt;
+        if (scenario === "pending receipt") {
+          const receipt = JSON.parse(oldReceipt.toString());
+          const temporary = join(box.claudeRoot, ".agent-hosts-skill-00000000-0000-0000-0000-000000000000.tmp");
+          const target = relative(box.claudeRoot, newSkill);
+          symlinkSync(target, temporary);
+          const staged = lstatSync(temporary);
+          const link = { targetPath: temporary, link: target,
+            device: String(staged.dev), inode: String(staged.ino), birth: String(staged.birthtimeMs) };
+          receipt.pending = { previous: receipt.installed, temporary: link };
+          receipt.installed = { ...link, targetPath: host };
+          bytes = Buffer.from(JSON.stringify(receipt));
+        }
+        const stagedReceipt = join(dir, "staged-receipt");
+        writeFileSync(stagedReceipt, bytes);
+        renameSync(stagedReceipt, file);
+      }
+      throw new Error("replace failed before host rename");
+    });
+    try {
+      const [row] = applySetup(preview, box.skills).rows;
+      const retry = `askill setup claude --skills yunmun --root ${box.claudeRoot} --apply`;
+      expect(row?.change).toBe("refused");
+      expect(lstatSync(host).ino).toBe(originalHost.ino);
+      expect(readlinkSync(host)).toBe(oldTarget);
+      if (scenario === "restored receipt") {
+        expect(lstatSync(file).ino).not.toBe(oldInode);
+        expect(readFileSync(file)).toEqual(oldReceipt);
+        expect(row?.next).toBe(retry);
+        expect(readlinkSync(active)).toBe(originalActive);
+        expect(readFileSync(ledger, "utf8")).toBe(originalLedger);
+      } else {
+        expect(row?.reason).toContain("host and receipt could not be verified");
+        expect(row?.next).toContain("Verify the host link and receipt");
+        expect(row?.next).toContain(retry);
+        expect(readlinkSync(active)).toBe(newSkill);
+        expect(JSON.parse(readFileSync(ledger, "utf8")).yunmun).toBe(newSkill);
+      }
+    } finally {
+      hook.mockRestore();
+    }
+  },
+);
 
 test("apply keeps matching active state after a host publication throws after rename", () => {
   const apply = setupWrites.applySkillEntry;
