@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { loadCatalog, resolveSkill } from "../src/index.ts";
@@ -22,6 +22,7 @@ describe("loadCatalog", () => {
 describe("loadCatalog errors name the file and the next step", () => {
   const cases: Array<[string, (dir: string) => void, string]> = [
     ["missing manifest.json", () => {}, "manifest.json"],
+    ["manifest.json without a skills array", (dir) => writeFileSync(join(dir, "manifest.json"), "{}"), "manifest.json"],
     ["missing SKILL.md", (dir) => writeFileSync(join(dir, "manifest.json"), JSON.stringify({ skills: [{ name: "a", path: "skills/a", tags: [] }] })), join("skills", "a", "SKILL.md")],
     ["broken YAML frontmatter", (dir) => {
       writeFileSync(join(dir, "manifest.json"), JSON.stringify({ skills: [{ name: "a", path: "skills/a", tags: [] }] }));
@@ -49,7 +50,7 @@ describe("resolveSkill", () => {
   });
 
   test("reports envPath only when env/current exists", () => {
-    const home = mkdtempSync(join(tmpdir(), "askill-"));
+    const home = realpathSync(mkdtempSync(join(tmpdir(), "askill-")));
     const prev = process.env.AGENTHUB_HOME;
     process.env.AGENTHUB_HOME = home;
     try {

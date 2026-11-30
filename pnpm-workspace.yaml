@@ -1,3 +1,4 @@
 minimumReleaseAge: 1440
 minimumReleaseAgeExclude:
-  - '@staix/*'
+  - '@staix/agent-hosts'
+  - '@staix/cli-output'
