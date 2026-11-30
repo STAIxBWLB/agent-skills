@@ -2,14 +2,14 @@
 // outside the two confirmed sync actions.
 import { createHash } from "node:crypto";
 import { lstatSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { ActionResult, ConsoleContext, ConsolePanelManifest, ConsolePlugin, ConsoleProvider, InboxItem } from "@staix/agent-console/contract";
 import { name, version } from "../../package.json";
 import { PACKAGE_ROOT } from "../console.ts";
 import { runDoctor } from "../doctor.ts";
 import { checkEnv } from "../env.ts";
 import { AskillError, homePaths, shellQuote, skillsHome } from "../home.ts";
-import { applySetup, planSetup, readActive, readReceipts, rowNext, skillHosts, undoSetup, type SetupRow } from "../setup.ts";
+import { applySetup, planSetup, readActive, readReceipts, rowNext, setupCommand, skillHosts, undoSetup, type SetupRow } from "../setup.ts";
 import { activeCatalog, loadSources, sourceDirty } from "../sources.ts";
 
 const asset = (file: string) => Bun.file(new URL(file, import.meta.url)).text();
@@ -55,9 +55,18 @@ function parsePairs(value: unknown): Array<{ host: string; name: string }> | und
   return (value as Array<{ host: string; name: string }>).map(({ host, name }) => ({ host, name }));
 }
 
+/** An error message with its next step, so a maru_root or lock_held refusal is never shown bare. */
+function explain(error: unknown): string {
+  const next = error instanceof AskillError ? error.next : undefined;
+  return next ? `${(error as Error).message}. Next: ${next}` : (error as Error).message;
+}
+
+/** Console writes give up on a busy setup lock quickly and report lock_held instead of blocking the console. */
+export const CONSOLE_LOCK_TIMEOUT_MS = 2_000;
+
 /** A refused row as the panel shows it: what, why, and the next step. */
 function refusal(row: SetupRow) {
-  const next = row.next ?? rowNext(row) ?? `inspect ${join(row.root, row.name)}; askill left it as is`;
+  const next = row.next ?? rowNext(row) ?? (row.name === "*" ? "askill doctor" : undefined) ?? `inspect ${join(row.root, row.name)}; askill left it as is`;
   return { host: row.host, name: row.name, code: row.code ?? "refused", reason: row.reason ?? row.code ?? "refused", next };
 }
 
@@ -104,7 +113,7 @@ async function openProvider(ctx: ConsoleContext, env: Readonly<Record<string, st
       } catch (error) {
         items.push({
           id: "askill:catalog", group: "alert", kind: "catalog_error", title: "Skill catalog cannot be read",
-          detail: (error as Error).message, at: sourcesAt, chip: { text: "error", tone: "err" }, verbs: [], link: { panel: "overview" },
+          detail: explain(error), at: sourcesAt, chip: { text: "error", tone: "err" }, verbs: [], link: { panel: "overview" },
         });
         return items;
       }
@@ -121,9 +130,9 @@ async function openProvider(ctx: ConsoleContext, env: Readonly<Record<string, st
         if (!link.broken) continue;
         // --undo has no preview, so the hint is scoped to this one skill; --apply only while it is still in the catalog.
         const quoted = shellQuote(link.name);
-        const hosts = [...new Set(receipts.filter((receipt) => receipt.name === link.name).map((receipt) => receipt.host))];
-        const relink = hosts.length
-          ? hosts.map((h) => `askill setup ${h} --skills ${quoted} --apply`).join(" and ")
+        const owners = receipts.filter((receipt) => receipt.name === link.name);
+        const relink = owners.length
+          ? owners.map((receipt) => `${setupCommand({ host: receipt.host, name: link.name, root: dirname(receipt.targetPath) })} --apply`).join(" and ")
           : `askill setup all --skills ${quoted} --apply (this links it on every supported host)`;
         const fix = known.has(link.name)
           ? `Run ${relink} to relink it, or askill setup all --skills ${quoted} --undo to unlink it.`
@@ -186,9 +195,9 @@ async function openProvider(ctx: ConsoleContext, env: Readonly<Record<string, st
         // An inbox snapshot must keep its shape; the refusal shows as one alert.
         if (input.panel === "inbox") {
           return { items: [{ id: "askill:home", group: "alert", kind: (error as AskillError).code ?? "error", title: "askill state home is refused",
-            detail: (error as Error).message, at: EPOCH, chip: { text: "error", tone: "err" }, verbs: [], link: { panel: "overview" } }] };
+            detail: explain(error), at: EPOCH, chip: { text: "error", tone: "err" }, verbs: [], link: { panel: "overview" } }] };
         }
-        return { error: (error as Error).message };
+        return { error: explain(error) };
       }
     }
 
@@ -210,7 +219,7 @@ async function openProvider(ctx: ConsoleContext, env: Readonly<Record<string, st
                 warnings: preview.rows.filter((row) => row.change === "refused").map((row) => `${line(row)}: ${row.reason ?? ""}`),
               };
             }
-            const result = applySetup(preview, home);
+            const result = applySetup(preview, home, { lockTimeoutMs: CONSOLE_LOCK_TIMEOUT_MS });
             const refused = result.rows.filter((row) => row.change === "refused" || row.code === "active-foreign");
             // Undo covers only links this apply created; replaced links cannot be restored by undo.
             const added = result.rows.filter((row) => row.change === "add").map((row) => ({ host: row.host, name: row.name }));
@@ -234,9 +243,27 @@ async function openProvider(ctx: ConsoleContext, env: Readonly<Record<string, st
                 changes: owned.map((receipt) => ({ op: "delete", target: receipt.targetPath, note: "only if still the link askill made" })),
               };
             }
-            const results = pairs
-              ? owned.flatMap((receipt) => undoSetup({ target: receipt.host, home, env, skills: [receipt.name] }).rows.filter((row) => row.name === receipt.name))
-              : undoSetup({ target: host, home, env, skills }).rows;
+            const lock = { lockTimeoutMs: CONSOLE_LOCK_TIMEOUT_MS };
+            let results: SetupRow[];
+            if (pairs) {
+              // Rows named "*" (unreadable receipts) come back from every per-pair call; keep each once.
+              const seen = new Set<string>();
+              results = [];
+              for (const pair of pairs) {
+                const rows = undoSetup({ target: pair.host, home, env, skills: [pair.name] }, lock).rows;
+                for (const row of rows) {
+                  if (row.name !== pair.name && row.name !== "*") continue;
+                  const key = row.name === "*" ? `*\0${row.code}\0${row.root}` : `${row.host}\0${row.name}`;
+                  if (!seen.has(key)) { seen.add(key); results.push(row); }
+                }
+                if (!rows.some((row) => row.name === pair.name)) {
+                  results.push({ host: pair.host as SetupRow["host"], name: pair.name, root: "-", change: "refused", code: "no-receipt",
+                    reason: "askill has no readable receipt for this link", next: "askill doctor" });
+                }
+              }
+            } else {
+              results = undoSetup({ target: host, home, env, skills }, lock).rows;
+            }
             const removed = results.filter((row) => row.change === "removed").length;
             const absent = results.filter((row) => row.change === "unchanged").length;
             const refused = results.filter((row) => row.change === "refused");
@@ -246,7 +273,7 @@ async function openProvider(ctx: ConsoleContext, env: Readonly<Record<string, st
             return { ok: false, error: `Unknown action "${input.action}"` };
         }
       } catch (error) {
-        return { ok: false, error: (error as Error).message };
+        return { ok: false, error: explain(error) };
       }
     }
 

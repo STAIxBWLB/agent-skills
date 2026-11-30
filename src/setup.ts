@@ -245,16 +245,21 @@ function writeActiveLedger(home: string, ledger: Record<string, string>): void {
   setupWrites.writeAtomic(join(home, "active.json"), JSON.stringify(ledger, null, 2) + "\n");
 }
 
-function withSetupLock<T>(home: string, env: Env, work: () => T): T {
-  return withStateWrite(home, env, join(home, ".setup.lock"), work);
+export interface LockOptions {
+  /** Longest wait for a live lock holder before lock_held; default 600000 ms. */
+  lockTimeoutMs?: number;
+}
+
+function withSetupLock<T>(home: string, env: Env, work: () => T, lock: LockOptions = {}): T {
+  return withStateWrite(home, env, join(home, ".setup.lock"), work, lock.lockTimeoutMs);
 }
 
 /** Apply a preview under the setup lock. */
-export function applySetup(preview: SetupPlan, home: string): SetupResult {
+export function applySetup(preview: SetupPlan, home: string, lock: LockOptions = {}): SetupResult {
   const env = preview.userHome === undefined ? process.env : { HOME: preview.userHome };
   checkState(home, env);
   if (!preview.plans.length) return { mode: "apply", rows: preview.rows.filter((row) => row.change === "refused") };
-  return withSetupLock(home, env, () => applyLocked(preview, home, env));
+  return withSetupLock(home, env, () => applyLocked(preview, home, env), lock);
 }
 
 function applyLocked(preview: SetupPlan, home: string, env: Env): SetupResult {
@@ -544,7 +549,7 @@ function maruReceipts(home: string, env: Env, hosts?: SkillHostId[]) {
  * (`.vmem-skill.json`, `.ahub-skill.json`, ...) and unmanaged entries are refused by agent-hosts and stay.
  * `--root` follows the same rules as for apply: absolute, and one host only.
  */
-export function undoSetup(options: Omit<SetupOptions, "catalog" | "retarget">): SetupResult {
+export function undoSetup(options: Omit<SetupOptions, "catalog" | "retarget">, lock: LockOptions = {}): SetupResult {
   const hosts = selectHosts(options.target);
   const root = options.root === undefined ? undefined : checkRoot(options.root, hosts);
   if (root !== undefined) {
@@ -554,7 +559,7 @@ export function undoSetup(options: Omit<SetupOptions, "catalog" | "retarget">): 
   const env = options.env ?? process.env;
   checkState(options.home, env);
   if (!existsSync(options.home)) return { mode: "undo", rows: [] };
-  return withSetupLock(options.home, env, () => undoLocked(options, hosts, root));
+  return withSetupLock(options.home, env, () => undoLocked(options, hosts, root), lock);
 }
 
 function undoLocked(options: Omit<SetupOptions, "catalog" | "retarget">, hosts: SkillHostId[], root: string | undefined): SetupResult {

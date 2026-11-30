@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, readdirSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ConsolePlugin } from "@staix/agent-console/contract";
@@ -324,8 +324,55 @@ describe("sync review fixes (sandbox only)", () => {
       const provider = await createPlugin(b.env).open({ home: b.hub, log: () => {} });
       const items = (await provider.snapshot({ after: 0, panel: "inbox" })).items as { id: string; detail: string }[];
       const detail = items.find((item) => item.id === "askill:active:gone")?.detail ?? "";
-      expect(detail).toContain("askill setup claude --skills gone --apply");
+      expect(detail).toContain("askill setup claude --skills gone --root");
       expect(detail).not.toContain("setup all --skills gone --apply");
+    } finally {
+      b.cleanup();
+    }
+  });
+});
+
+describe("rebase review fixes (sandbox only)", () => {
+  const fp = (r: unknown) => (r && typeof r === "object" && "fingerprint" in r ? String((r as { fingerprint: unknown }).fingerprint) : "");
+
+  test("a pair undo reports an unreadable receipt once, not as success", async () => {
+    const b = sandbox();
+    try {
+      const provider = await createPlugin(b.env).open({ home: b.hub, log: () => {} });
+      const first = await provider.action({ action: "sync.apply", host: "claude", skills: ["yunmun", "gaejosik"] });
+      const done = await provider.action({ action: "sync.apply", host: "claude", skills: ["yunmun", "gaejosik"], confirmed: true, fingerprint: fp(first) });
+      const undo = (done as { undo?: Record<string, unknown> }).undo!;
+      const dir = join(b.hub, "skills", "receipts");
+      const files = readdirSync(dir).filter((file) => readFileSync(join(dir, file), "utf8").includes("gaejosik"));
+      expect(files).toHaveLength(1);
+      writeFileSync(join(dir, files[0]!), "{bad");
+      const ask = await provider.action({ ...undo, action: "sync.undo" });
+      const result = await provider.action({ ...undo, action: "sync.undo", confirmed: true, fingerprint: fp(ask) });
+      const text = "error" in result ? String(result.error) : String((result as { message?: string }).message);
+      expect(result.ok).toBe(true);
+      const refused = (result as { refused?: { code: string }[] }).refused ?? [];
+      expect(refused.filter((row) => row.code === "invalid-receipt")).toHaveLength(1);
+      expect(text).toContain(join(dir, files[0]!));
+      expect(text).toContain("refused");
+      expect(existsSync(join(b.claudeRoot, "yunmun"))).toBe(false);
+    } finally {
+      b.cleanup();
+    }
+  });
+
+  test("a held setup lock answers lock_held quickly with its next step", async () => {
+    const b = sandbox();
+    try {
+      const provider = await createPlugin(b.env).open({ home: b.hub, log: () => {} });
+      const first = await provider.action({ action: "sync.apply", host: "claude", skills: ["yunmun"] });
+      mkdirSync(join(b.hub, "skills"), { recursive: true });
+      writeFileSync(join(b.hub, "skills", ".setup.lock"), `${process.pid}\n`);
+      const started = Date.now();
+      const result = await provider.action({ action: "sync.apply", host: "claude", skills: ["yunmun"], confirmed: true, fingerprint: fp(first) });
+      expect(Date.now() - started).toBeLessThan(10_000);
+      expect(result.ok).toBe(false);
+      expect("error" in result && result.error).toContain("is held by");
+      expect("error" in result && result.error).toContain("Next: rm");
     } finally {
       b.cleanup();
     }

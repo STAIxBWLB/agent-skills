@@ -69,6 +69,7 @@ export default (host) => {
       return [
         ui.rows(s.sources ?? [], (src) => {
           const d = dirty.get(src.id);
+          if (d?.error) return ui.row({ title: src.id, sub: `${src.tier} · ${src.path} · ${d.error} · next: askill source dirty --json`, chip: { text: "error", tone: "err" } });
           const state = !d || !d.git ? { text: "not git", tone: "neutral" } : d.dirty ? { text: `${d.changes.length} uncommitted`, tone: "warn" } : { text: "clean", tone: "ok" };
           return ui.row({ title: src.id, sub: `${src.tier} · ${src.path}`, chip: state });
         }) ?? ui.empty("No sources registered", "Core skills come from the package. Add a checkout with askill source add <id> <path> --apply."),
