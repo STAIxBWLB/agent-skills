@@ -98,6 +98,43 @@ console.log(JSON.stringify(r));
     expect(checkEnv(envDir, box.skills).state).toBe("ready");
   });
 
+  test("different hashes publish in lock order", async () => {
+    const newer = join(box.base, "newer");
+    mkdirSync(newer);
+    writeFileSync(join(newer, "package.json"), '{"newer":true}');
+    const holding = join(box.base, "old-building");
+    const started = join(box.base, "new-started");
+    const script = join(box.base, "sync-two.ts");
+    writeFileSync(script, `
+import { existsSync, writeFileSync } from "node:fs";
+import { syncEnv } from ${JSON.stringify(join(repoRoot, "src", "env.ts"))};
+const [dir, first] = process.argv.slice(2);
+if (!first) writeFileSync(${JSON.stringify(started)}, "");
+const result = syncEnv(dir, ${JSON.stringify(box.skills)}, true, () => {
+  if (!first) return;
+  writeFileSync(${JSON.stringify(holding)}, "");
+  const deadline = Date.now() + 2000;
+  while (!existsSync(${JSON.stringify(started)}) && Date.now() < deadline) Bun.sleepSync(10);
+  if (!existsSync(${JSON.stringify(started)})) throw new Error("second sync did not start");
+  Bun.sleepSync(400);
+});
+if (result.state !== "ready" || !result.built) process.exit(1);
+`);
+    const env = { PATH: process.env.PATH ?? "", ...box.env };
+    const first = Bun.spawn(["bun", script, envDir, "first"], { env });
+    try {
+      const deadline = Date.now() + 2000;
+      while (!existsSync(holding) && Date.now() < deadline) await Bun.sleep(10);
+      expect(existsSync(holding)).toBe(true);
+      const second = Bun.spawn(["bun", script, newer], { env });
+      expect(await Promise.all([first.exited, second.exited])).toEqual([0, 0]);
+      expect(readlinkSync(join(box.skills, "env", "current"))).toBe(envHash(newer));
+      expect(checkEnv(newer, box.skills).state).toBe("ready");
+    } finally {
+      await first.exited;
+    }
+  });
+
   test("build step output goes to stderr, so --json stdout stays one document", () => {
     const tool = join(box.base, "bin");
     mkdirSync(tool);

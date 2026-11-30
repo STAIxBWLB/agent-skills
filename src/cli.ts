@@ -70,7 +70,8 @@ const HELP: Record<string, CommandHelp> = {
 };
 
 const commands = Object.keys(HELP).filter((command) => command !== "help");
-const usageFor = (command?: string) => command && HELP[command]
+const hasHelp = (command: string): boolean => Object.hasOwn(HELP, command);
+const usageFor = (command?: string) => command && hasHelp(command)
   ? `Usage: ${HELP[command].usage[0]}\nRun 'askill help ${command}' for details.`
   : "Usage: askill <command> [args] [--json]\nRun 'askill help' for the command list.";
 
@@ -159,7 +160,7 @@ export async function main(argv: string[]): Promise<number> {
       },
     });
   } catch (error) {
-    return usageError(early, (error as Error).message.split(". ")[0]!, argv.find((arg) => HELP[arg]));
+    return usageError(early, (error as Error).message.split(". ")[0]!, argv.find(hasHelp));
   }
 
   const { values, positionals: [command, ...args] } = parsed;
@@ -173,13 +174,13 @@ export async function main(argv: string[]): Promise<number> {
   }
   const io: Io = { json, color: !json && color, errColor: !json && errColor, width: streamWidth(outTty, process.stdout.columns), ascii };
 
-  if (values.help || command === undefined) return printHelp(io, values.help && command && HELP[command] ? command : undefined);
+  if (values.help || command === undefined) return printHelp(io, values.help && command && hasHelp(command) ? command : undefined);
   if (command === "help") {
     if (args.length > 1) return usageError(io, `help takes at most one command, got ${args.length}`, "help");
-    if (args[0] !== undefined && !HELP[args[0]]) return usageError(io, `Unknown command "${args[0]}"`);
+    if (args[0] !== undefined && !hasHelp(args[0])) return usageError(io, `Unknown command "${args[0]}"`);
     return printHelp(io, args[0]);
   }
-  if (!HELP[command]) return usageError(io, `Unknown command "${command}"`);
+  if (!hasHelp(command)) return usageError(io, `Unknown command "${command}"`);
 
   const arity = (want: number, label: string): string | undefined => args.length === want
     ? undefined

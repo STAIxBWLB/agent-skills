@@ -80,16 +80,16 @@ export interface EnvSyncResult extends EnvStatus {
  * rename. A failed build removes its directory and leaves `current` as it was.
  */
 export function syncEnv(envDir: string, home: string, apply: boolean, build: EnvBuilder = defaultBuilder): EnvSyncResult {
-  const status = checkEnv(envDir, home);
-  if (!apply || status.state === "ready") return { ...status, applied: false, built: false };
+  if (!apply) return { ...checkEnv(envDir, home), applied: false, built: false };
   const { env } = homePaths(home);
   ensureHome(home);
   ensureHome(env);
-  const final = join(env, status.hash);
-  let built = false;
-  // One lock per hash serializes build, cleanup and the env/current flip, so a second sync
-  // waits and then sees the first one's completed build instead of deleting it.
-  return withLock(join(env, `.${status.hash}.lock`), () => {
+  // One lock per env home keeps the build and shared env/current flip in order across hashes.
+  return withLock(join(env, ".sync.lock"), () => {
+    const status = checkEnv(envDir, home);
+    if (status.state === "ready") return { ...status, applied: false, built: false };
+    const final = join(env, status.hash);
+    let built = false;
     if (!existsSync(join(final, COMPLETE))) {
       // Build in place (a venv records its absolute path), then mark it complete. A partial
       // directory left by a crashed build is rebuilt from scratch.

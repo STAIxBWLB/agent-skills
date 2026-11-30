@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { SKILL_HOSTS } from "@staix/agent-hosts";
+import { sandbox } from "./helpers.ts";
 
 const bin = resolve(import.meta.dir, "..", "bin", "askill.ts");
 const home = mkdtempSync(join(tmpdir(), "askill-cli-"));
@@ -92,4 +93,26 @@ test("--color never and NO_COLOR emit no ESC; --color always does; bad value is 
   expect(run("manifest", "--color", "always").out).toContain("\x1b[");
   expect(run("manifest", "--color", "always", "--json").out).not.toContain("\x1b");
   expect(run("manifest", "--color", "sometimes").code).toBe(2);
+});
+
+test("inherited help topics and command names return usage errors", () => {
+  const box = sandbox();
+  try {
+    for (const key of ["__proto__", "constructor"]) {
+      const plain = box.run("help", key);
+      expect(plain.code).toBe(2);
+      expect(plain.err).toContain(`Unknown command "${key}"`);
+      const json = box.run("help", key, "--json");
+      expect(json.code).toBe(2);
+      expect(JSON.parse(json.err)).toMatchObject({ code: "usage", message: expect.stringContaining(key) });
+      const command = box.run(key, "--json");
+      expect(command.code).toBe(2);
+      expect(JSON.parse(command.err)).toMatchObject({ code: "usage" });
+      const invalidOption = box.run(key, "--bogus", "--json");
+      expect(invalidOption.code).toBe(2);
+      expect(JSON.parse(invalidOption.err)).toMatchObject({ code: "usage" });
+    }
+  } finally {
+    box.cleanup();
+  }
 });

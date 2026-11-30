@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { activeCatalog, addSource, applySetup, planSetup, undoSetup } from "../src/index.ts";
 import { repoRoot, sandbox, writeSkill, type Sandbox } from "./helpers.ts";
@@ -198,6 +198,58 @@ for (let i = 0; i < 6; i++) {
     const r = box.run("setup", "claude", "--json");
     const rows = JSON.parse(r.out).rows;
     expect(rows.some((row: { code?: string; name: string }) => row.code === "source_error" && row.name === "source:dev")).toBe(true);
+  });
+
+  test("apply refuses explicit or environment host roots inside the physical skills home", () => {
+    const active = join(box.skills, "active");
+    const receipts = join(box.skills, "receipts");
+    for (const root of [box.skills, active, receipts]) {
+      const result = box.run("setup", "claude", "--root", root, "--skills", "yunmun", "--apply", "--json");
+      expect(result.code).toBe(1);
+      expect(JSON.parse(result.out).rows[0]).toMatchObject({
+        code: "state_root", reason: expect.stringContaining(root),
+        next: expect.stringContaining("outside $AGENTHUB_HOME/skills"),
+      });
+      expect(existsSync(box.skills)).toBe(false);
+    }
+
+    box.env.CLAUDE_CONFIG_DIR = box.skills;
+    const result = box.run("setup", "all", "--skills", "yunmun", "--apply", "--json");
+    expect(result.code).toBe(1);
+    const rows = JSON.parse(result.out).rows;
+    expect(rows).toContainEqual(expect.objectContaining({ host: "claude", code: "state_root" }));
+    expect(rows).toContainEqual(expect.objectContaining({ host: "codex", change: "add" }));
+    expect(existsSync(join(box.skills, "skills"))).toBe(false);
+
+    const sibling = `${box.skills}-old`;
+    expect(box.run("setup", "claude", "--root", sibling, "--skills", "yunmun", "--apply").code).toBe(0);
+    expect(existsSync(join(sibling, "yunmun"))).toBe(true);
+    expect(box.run("setup", "claude", "--root", sibling, "--skills", "yunmun", "--undo").code).toBe(0);
+    expect(existsSync(join(sibling, "yunmun"))).toBe(false);
+  });
+
+  test("apply rechecks a root alias that moved into the skills home after preview", () => {
+    const alias = join(box.base, "root-alias");
+    const original = join(box.base, "original-root");
+    const active = join(box.skills, "active");
+    mkdirSync(original);
+    mkdirSync(active, { recursive: true });
+    symlinkSync(original, alias);
+    const options = {
+      target: "claude", root: alias, skills: ["yunmun"],
+      home: box.skills, env: box.env, catalog: activeCatalog(repoRoot, box.skills),
+    };
+    const preview = planSetup(options);
+    expect(preview.plans).toHaveLength(1);
+    rmSync(alias);
+    symlinkSync(active, alias);
+    const result = applySetup(preview, box.skills);
+    const reason = expect.stringContaining(`${alias} resolves to ${active}`);
+    expect(result.rows[0]).toMatchObject({ code: "state_root", reason });
+    expect(planSetup(options).rows[0]).toMatchObject({ code: "state_root", reason });
+    expect(readdirSync(original)).toEqual([]);
+    expect(readdirSync(active)).toEqual([]);
+    expect(existsSync(join(box.skills, "receipts"))).toBe(false);
   });
 
   test("a corrupt active.json refuses apply and undo before any link or receipt changes", () => {
