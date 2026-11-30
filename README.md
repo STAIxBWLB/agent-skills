@@ -13,7 +13,14 @@ askill capabilities --json
 askill resolve yunmun --json
 ```
 
-`askill setup claude --skills yunmun` previews the links for that host. Add `--apply` to create them or use `--undo` to remove the links recorded by askill. Use `askill doctor` to check the skills home, receipts and shared helper environment.
+### Commands
+
+askill stores its state in `$AGENTHUB_HOME/skills/` (default `~/.agenthub/skills/`, mode `0700`). It never writes under `~/.maru`.
+
+- `askill setup claude --skills yunmun` previews host links. Add `--apply` to create the links. `askill setup claude --skills yunmun --undo` immediately removes owned, unmodified links without a preview.
+- `askill env check` reports the shared helper environment's status. `askill env sync` previews a build from `envs/default/`. With `--apply`, it builds under `env/<hash>/` and switches `env/current` to that build.
+- `askill doctor` checks the skills home, receipts, sources and shared helper environment. It exits with status 1 when a check fails.
+- `askill help <command>` lists command flags.
 
 ## acon console
 
@@ -23,7 +30,7 @@ The plugin provides Overview, Catalog, Sources and Sync panels. Sync previews ch
 
 ## Author skills in a checkout
 
-Register an existing checkout or skill directory as a local source. Edits to a registered directory are visible without repacking the npm package.
+Register an existing checkout or skill directory as a local source. Edits to a registered directory are visible without repacking the npm package. Use `--tier core-override` to replace the bundled catalog with a checkout and work on its skills live.
 
 ```sh
 askill source add my-skills /absolute/path/to/my-skills --tier local --apply
