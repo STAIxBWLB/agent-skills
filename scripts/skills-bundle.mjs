@@ -283,7 +283,14 @@ function verify(root = repoRoot) {
   // fenced code included (config examples are where paths leak).
   const warnings = [];
   const hostWarnings = [];
-  for (const rel of tracked) {
+  // npm pack resolves the package.json files whitelist and npm's implicit files.
+  // The host-compat fixture has only a skill catalog, so use its tracked inventory.
+  const shipped = root === repoRoot
+    ? JSON.parse(execFileSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts"], {
+      cwd: root, encoding: "utf8",
+    }))[0].files.map(({ path }) => path)
+    : tracked;
+  for (const rel of shipped) {
     let buffer;
     try {
       buffer = readFileSync(join(root, rel));
@@ -292,15 +299,17 @@ function verify(root = repoRoot) {
     }
     if (buffer.includes(0)) continue; // binary: templates, images
     const text = buffer.toString("utf8");
-    if (rel.endsWith("/SKILL.md")) {
+    if (rel.startsWith("skills/") && rel.endsWith("/SKILL.md")) {
       for (const [, tool, version] of text.matchAll(FLOOR_MENTION)) {
         if (manifest.requires?.[tool] !== `>=${version}`) {
           errors.push(`${rel}: names ${tool} >= ${version}, but manifest.json requires.${tool} is ${manifest.requires?.[tool] ?? "unset"}`);
         }
       }
     }
-    for (const { line, rule } of hostCompatFindings(rel, text)) {
-      (rule.level === "fail" ? errors : hostWarnings).push(`${rel}:${line}: host-compat: ${rule.label}`);
+    if (rel.startsWith("skills/")) {
+      for (const { line, rule } of hostCompatFindings(rel, text)) {
+        (rule.level === "fail" ? errors : hostWarnings).push(`${rel}:${line}: host-compat: ${rule.label}`);
+      }
     }
     text
       .split("\n")

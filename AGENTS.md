@@ -6,13 +6,15 @@ Guidance for AI agents working in this repository.
   register the working checkout with `askill source add`.
 - Keep the npm package boundary in `package.json` `files`. Keep runtime code in
   `bin/` and `src/`, and skill content and portable helpers in `skills/`,
-  `envs/`, `lib/` and `docs/`. Reference only packaged paths from skills.
+  `envs/`, `lib/` and `docs/`. Keep executables portable across hosts and
+  reference only packaged paths from skills.
 - Update `manifest.json` when the skill list changes and keep `SKILL_INDEX.md`
   in sync by hand. Match each skill's frontmatter name to its directory, include
   a description, use NFC filenames, and keep symlinks and runtime junk out.
 - Prepare releases with `make release-prepare VERSION=X.Y.Z` and submit the
   `package.json` and changelog changes in a reviewed PR. The operator pushes
-  the matching tag after Check passes on the merged commit.
+  the matching tag after Check passes on the merged commit. Push a release tag
+  only on the owner's explicit instruction. A `vX.Y.Z` tag can publish to npm.
 - Retirement: preserve the published `skills-channel` revision and its assets
   for existing Maru builds.
 - Commit messages: Conventional Commits, English (e.g.

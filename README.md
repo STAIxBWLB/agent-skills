@@ -48,7 +48,7 @@ The check runs TypeScript, unit tests, `make skills-verify` and a clean installa
 
 `package.json` holds the npm version. The first package release is `v0.1.0`. Subsequent releases start with reviewed notes under `Unreleased` in `CHANGELOG.md` and `make release-prepare VERSION=X.Y.Z`. The command updates the version and changelog together for a release preparation PR.
 
-After the PR merges and Check succeeds on the release commit, the operator pushes the matching `vX.Y.Z` tag. The tag workflow verifies main ancestry, the package version, release notes and the Check result on that commit. It tests the packed tarball before publishing it to npm through OIDC trusted publishing. The first tag requires the operator to complete the npm bootstrap and configure the trusted publisher.
+After the PR merges and Check succeeds on the release commit, the operator pushes the matching `vX.Y.Z` tag. The tag workflow verifies main ancestry, the package version, release notes and the Check result on that commit. It tests the packed tarball before publishing it to npm through OIDC trusted publishing. Before pushing the first tag, the operator completes the npm bootstrap, configures the `npm-production` GitHub environment and the npm trusted publisher for `release.yml`, and sets the repository variable `NPM_PUBLISH_ENABLED` to `true`. The publish job is disabled until that variable is enabled.
 
 ### Legacy channel retirement
 
