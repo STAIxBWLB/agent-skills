@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readlinkSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { withLock } from "../src/home.ts";
 import { repoRoot, sandbox, type Sandbox } from "./helpers.ts";
@@ -61,4 +61,31 @@ test("release never unlinks a lock file that is no longer ours", () => {
     writeFileSync(lock, "999999\n");
   });
   expect(readFileSync(lock, "utf8")).toBe("999999\n");
+});
+
+test("a non-regular lock is refused without opening its target", async () => {
+  const lock = join(box.base, "unreadable.lock");
+  const target = join(box.base, "missing");
+  symlinkSync(target, lock);
+  const script = join(box.base, "refuse.ts");
+  writeFileSync(script, `
+import { withLock } from ${JSON.stringify(join(repoRoot, "src", "home.ts"))};
+try {
+  withLock(${JSON.stringify(lock)}, () => { throw new Error("unexpected lock acquisition"); }, 300);
+} catch (error) {
+  console.log(JSON.stringify({ code: error.code, message: error.message, next: error.next }));
+}
+`);
+  const result = Bun.spawn(["bun", script], { stdout: "pipe" });
+  const timer = setTimeout(() => result.kill(), 1500);
+  try {
+    expect(await result.exited).toBe(0);
+    const refusal = JSON.parse(await new Response(result.stdout).text());
+    expect(refusal.code).toBe("lock_held");
+    expect(refusal.message).toContain(lock);
+    expect(refusal.next).toBe(`rm ${lock}`);
+    expect(readlinkSync(lock)).toBe(target);
+  } finally {
+    clearTimeout(timer);
+  }
 });

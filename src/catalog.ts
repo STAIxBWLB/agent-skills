@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 
 /** `core` is the bundled package; the other tiers are registered sources (`askill source add`). */
@@ -95,7 +95,7 @@ export function loadSourceDir(dir: string, source: string, tier: SourceTier): Ca
   const skills: CatalogSkill[] = [];
   for (const entry of entries) {
     const listed = join(dir, entry, "SKILL.md");
-    if (entry.startsWith(".") || !statSync(join(dir, entry)).isDirectory() || !existsSync(listed)) continue;
+    if (entry.startsWith(".") || !existsSync(listed)) continue;
     const { skillMd, description } = readSkill(listed, entry, fix);
     skills.push({ name: entry, description, tags: [], source, tier, installable: true, skillMd, dir: dirname(skillMd) });
   }

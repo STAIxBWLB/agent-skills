@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { cpSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { activeCatalog, addSource, loadSources, removeSource, resolveSkill, skillsHome, sourceDirty } from "../src/index.ts";
 import { bin, repoRoot, sandbox, writeSkill, type Sandbox } from "./helpers.ts";
@@ -189,4 +189,35 @@ describe("askill source", () => {
     expect(Array.isArray(JSON.parse(list.out))).toBe(true);
     expect(JSON.parse(list.err.trim().split("\n")[0]!).code).toBe("source_error");
   });
+});
+
+test("skills home rejects state directories that resolve into Maru", () => {
+  const maru = join(box.home, ".maru", "skills");
+  mkdirSync(maru, { recursive: true });
+  for (const name of ["skills", "receipts", "active", "env"]) {
+    const hub = join(box.base, name);
+    const home = join(hub, "skills");
+    const given = name === "skills" ? home : join(home, name);
+    mkdirSync(name === "skills" ? hub : home, { recursive: true });
+    symlinkSync(maru, given);
+    try {
+      skillsHome({ ...box.env, AGENTHUB_HOME: hub });
+      throw new Error("expected maru_root");
+    } catch (error) {
+      expect(error).toMatchObject({ code: "maru_root" });
+      expect((error as Error).message).toContain(given);
+      expect((error as Error).message).toContain(maru);
+      expect((error as Error).message).toContain("Point AGENTHUB_HOME");
+    }
+  }
+});
+
+test("a dangling sibling does not hide a registered skill", () => {
+  const dir = join(box.base, "source");
+  writeSkill(dir, "my-skill");
+  addSource(box.skills, "local", dir, "local", true);
+  symlinkSync(join(dir, "missing"), join(dir, "unused"));
+  const result = box.run("resolve", "my-skill", "--json");
+  expect(result.code).toBe(0);
+  expect(JSON.parse(result.out).source).toBe("local");
 });

@@ -48,7 +48,20 @@ export function skillsHome(env: Env = process.env): string {
   if (hub && !isAbsolute(hub)) {
     throw new AskillError("relative_home", `AGENTHUB_HOME is relative ("${hub}"); unset it or supply an absolute directory`);
   }
-  return physical(join(hub || join(userHome(env), ".agenthub"), "skills"));
+  const given = join(hub || join(userHome(env), ".agenthub"), "skills");
+  const home = physical(given);
+  const { receipts, active, env: helperEnv } = homePaths(given);
+  for (const [path, resolved] of [
+    [given, home],
+    [receipts, physical(receipts)],
+    [active, physical(active)],
+    [helperEnv, physical(helperEnv)],
+  ]) {
+    if (insideMaru(resolved, env)) {
+      throw new AskillError("maru_root", `${path} resolves to ${resolved}, inside ~/.maru. Point AGENTHUB_HOME or the state directory link outside ~/.maru`);
+    }
+  }
+  return home;
 }
 
 /** Create the skills home with mode 0700. */
@@ -123,14 +136,29 @@ export function withLock<T>(lockFile: string, work: () => T, timeoutMs = 600_000
         }
       }
     }
+    const recovery = "Once no askill run is active, inspect the lock, remove it if stale, and retry";
+    const remove = `rm ${shellQuote(lockFile)}`;
     let holder = Number.NaN;
+    let released = false;
     try {
-      holder = Number.parseInt(readFileSync(lockFile, "utf8"), 10);
-    } catch {
-      continue; // released between open and read
+      const reader = openSync(lockFile, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+      try {
+        if (!fstatSync(reader).isFile()) throw new Error("lock path is not a regular file");
+        holder = Number.parseInt(readFileSync(reader, "utf8"), 10);
+      } finally {
+        closeSync(reader);
+      }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+        throw new AskillError("lock_held", `Cannot read lock ${lockFile}: ${(error as Error).message}. ${recovery}`, remove);
+      }
+      released = true;
     }
     const stale = Number.isInteger(holder) && !alive(holder);
-    if (stale || Date.now() > deadline) {
+    if (released && Date.now() >= deadline) {
+      throw new AskillError("lock_held", `Lock ${lockFile} disappeared before it could be read and the retry deadline elapsed. Retry the askill command`);
+    }
+    if (stale || Date.now() >= deadline) {
       const who = Number.isInteger(holder) ? `process ${holder}${stale ? ", which is no longer running" : ""}` : "a starting process";
       throw new AskillError("lock_held", `${lockFile} is held by ${who}; once no askill run is active, remove that file and retry`, `rm ${shellQuote(lockFile)}`);
     }
