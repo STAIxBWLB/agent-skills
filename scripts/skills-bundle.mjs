@@ -6,6 +6,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, readdirSync, lstatSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parsePackJson } from "./npm-pack-json.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const BUNDLE_PATHS = ["skills", "envs", "lib", "docs", "manifest.json", "SKILL_INDEX.md"];
@@ -285,11 +286,14 @@ function verify(root = repoRoot) {
   const hostWarnings = [];
   // npm pack resolves the package.json files whitelist and npm's implicit files.
   // The host-compat fixture has only a skill catalog, so use its tracked inventory.
-  const shipped = root === repoRoot
-    ? JSON.parse(execFileSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts"], {
+  let shipped = tracked;
+  if (root === repoRoot) {
+    const { name } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+    const metadata = execFileSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts"], {
       cwd: root, encoding: "utf8",
-    }))[0].files.map(({ path }) => path)
-    : tracked;
+    });
+    shipped = parsePackJson(metadata, name).files.map(({ path }) => path);
+  }
   for (const rel of shipped) {
     let buffer;
     try {

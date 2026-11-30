@@ -1,6 +1,7 @@
 .PHONY: skills-verify
 skills-verify: ## Validate manifest, frontmatter, tracked inventory, and the vmem tool contract
 	node scripts/skills-bundle.mjs verify
+	node scripts/npm-pack-json.mjs --self-test
 	node scripts/check-vmem-tools.mjs
 	node scripts/release-prepare.mjs --self-test
 	node scripts/release-tag-check.mjs --self-test

@@ -61,7 +61,7 @@ jobs:
         run: |
           dir="$RUNNER_TEMP/askill-release"
           mkdir -p "$dir"
-          archive=$(npm pack --json --ignore-scripts --pack-destination "$dir" | jq -er '.[0].filename')
+          archive=$(npm pack --json --ignore-scripts --pack-destination "$dir" | jq -er 'if type == "array" then .[0] else .[] end | .filename')
           mv "$dir/$archive" "$dir/package.tgz"
           (cd "$dir" && sha256sum package.tgz > SHA256SUMS)
           echo "ASKILL_SMOKE_TARBALL=$dir/package.tgz" >> "$GITHUB_ENV"

@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import pkg from "../package.json";
 import catalog from "../manifest.json";
+import { parsePackJson } from "./npm-pack-json.mjs";
 
 const root = resolve(import.meta.dir, "..");
 const fixture = catalog.skills[0]!;
@@ -34,8 +35,8 @@ try {
 
   const supplied = process.env.ASKILL_SMOKE_TARBALL;
   const archive = supplied ? resolve(supplied) : (() => {
-    const [packed] = JSON.parse(run(["npm", "pack", "--json", "--ignore-scripts", "--pack-destination", temp], root));
-    assert.equal(packed.name, pkg.name);
+    const metadata = run(["npm", "pack", "--json", "--ignore-scripts", "--pack-destination", temp], root);
+    const packed = parsePackJson(metadata, pkg.name);
     assert.equal(packed.version, pkg.version);
     return join(temp, packed.filename);
   })();
