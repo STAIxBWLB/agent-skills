@@ -8,7 +8,7 @@ import { name, version } from "../../package.json";
 import { PACKAGE_ROOT } from "../console.ts";
 import { runDoctor } from "../doctor.ts";
 import { checkEnv } from "../env.ts";
-import { AskillError, homePaths } from "../home.ts";
+import { AskillError, homePaths, shellQuote, skillsHome } from "../home.ts";
 import { applySetup, planSetup, readActive, readReceipts, skillHosts, undoSetup, type SetupRow } from "../setup.ts";
 import { activeCatalog, loadSources, sourceDirty } from "../sources.ts";
 
@@ -66,11 +66,14 @@ export function createPlugin(env: Readonly<Record<string, string | undefined>> =
 }
 
 async function openProvider(ctx: ConsoleContext, env: Readonly<Record<string, string | undefined>>): Promise<ConsoleProvider> {
-    const home = join(ctx.home, "skills");
+    // Resolve the skills home on every call (the console is long-lived and links can change), through
+    // skillsHome so the ~/.maru guard and the relative-path refusal apply here as on the CLI.
+    const skillsEnv = { ...env, AGENTHUB_HOME: ctx.home };
+    const homeNow = () => skillsHome(skillsEnv);
     const root = PACKAGE_ROOT;
     const assets = { js: await asset("./panel.js"), css: await asset("./panel.css") };
 
-    function inbox(): InboxItem[] {
+    function inbox(home: string): InboxItem[] {
       const items: InboxItem[] = [];
       const sourcesAt = stableAt(homePaths(home).sources, EPOCH);
       let catalog;
@@ -90,11 +93,17 @@ async function openProvider(ctx: ConsoleContext, env: Readonly<Record<string, st
           at: sourcesAt, chip: { text: "blocked", tone: "warn" }, verbs: [], link: { panel: "sources" },
         });
       }
+      const known = new Set(catalog.skills.map((skill) => skill.name));
       for (const link of readActive(home)) {
         if (!link.broken) continue;
+        // --undo has no preview, so the hint is scoped to this one skill; --apply only while it is still in the catalog.
+        const quoted = shellQuote(link.name);
+        const fix = known.has(link.name)
+          ? `Run askill setup all --skills ${quoted} --apply to relink it, or askill setup all --skills ${quoted} --undo to unlink it.`
+          : `Run askill setup all --skills ${quoted} --undo to unlink it.`;
         items.push({
           id: `askill:active:${link.name}`, group: "alert", kind: "broken_active", title: `active/${link.name} points at a missing folder`,
-          detail: `${link.target} no longer exists. Run askill setup all --skills ${link.name} --apply, or askill setup all --undo.`,
+          detail: `${link.target} no longer exists. ${fix}`,
           at: stableAt(join(homePaths(home).active, link.name), EPOCH), chip: { text: "broken", tone: "err" }, verbs: [], link: { panel: "sync" },
         });
       }
@@ -111,9 +120,10 @@ async function openProvider(ctx: ConsoleContext, env: Readonly<Record<string, st
 
     async function snapshot(input: { after: number; panel: string } & Record<string, unknown>): Promise<Record<string, unknown>> {
       try {
+        const home = homeNow();
         switch (input.panel) {
           case "inbox":
-            return { items: inbox() };
+            return { items: inbox(home) };
           case "overview": {
             const doctor = runDoctor({ root, home, env });
             const catalog = activeCatalog(root, home);
@@ -146,12 +156,18 @@ async function openProvider(ctx: ConsoleContext, env: Readonly<Record<string, st
             return { error: `Unknown panel "${input.panel}"` };
         }
       } catch (error) {
+        // An inbox snapshot must keep its shape; the refusal shows as one alert.
+        if (input.panel === "inbox") {
+          return { items: [{ id: "askill:home", group: "alert", kind: (error as AskillError).code ?? "error", title: "askill state home is refused",
+            detail: (error as Error).message, at: EPOCH, chip: { text: "error", tone: "err" }, verbs: [], link: { panel: "overview" } }] };
+        }
         return { error: (error as Error).message };
       }
     }
 
     async function action(input: { action: string; confirmed?: true; fingerprint?: string } & Record<string, unknown>): Promise<ActionResult> {
       try {
+        const home = homeNow();
         switch (input.action) {
           case "sync.apply": {
             const host = hostOf(input.host);

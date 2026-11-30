@@ -2,14 +2,16 @@ import { createHash } from "node:crypto";
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, unlinkSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { AskillError, physical, withLock, writeAtomic } from "./home.ts";
+import { AskillError, insideMaru, physical, withLock, writeAtomic, type Env } from "./home.ts";
 
 /** Package root of this install: the directory holding package.json and src/. */
 export const PACKAGE_ROOT = fileURLToPath(new URL("../", import.meta.url));
 
 export interface ConsoleOptions {
-  /** The skills home, `$AGENTHUB_HOME/skills`; the family home is its parent. */
-  home: string;
+  /** The family home as given, `$AGENTHUB_HOME` (default `~/.agenthub`); see `familyHome`. */
+  family: string;
+  /** Environment for the `~/.maru` check; the process environment by default. */
+  env?: Env;
   /** An installed package root: registers `askill@<version>.json` for that copy instead of `askill.json`. */
   root?: string;
 }
@@ -18,6 +20,7 @@ export interface ConsoleRegistration { api: 1; tool: "askill"; module: string; s
 
 export interface ConsolePlan {
   mode: "preview";
+  options: ConsoleOptions;
   file: string;
   module: string;
   change: "add" | "replace" | "unchanged";
@@ -31,7 +34,21 @@ export interface ConsoleResult {
   reason?: string;
 }
 
-const pluginDir = (home: string) => join(dirname(home), "console", "plugins");
+/**
+ * `$AGENTHUB_HOME/console/plugins`, as acon reads it. Refused as maru_root, before anything is
+ * created, when it or any existing parent resolves inside `~/.maru`.
+ */
+function pluginDir(options: ConsoleOptions): string {
+  const dir = join(options.family, "console", "plugins");
+  const env = options.env ?? process.env;
+  for (const path of [options.family, join(options.family, "console"), dir]) {
+    const resolved = physical(path);
+    if (insideMaru(resolved, env)) {
+      throw new AskillError("maru_root", `${path} resolves to ${resolved}, inside ~/.maru; askill never writes there. Point AGENTHUB_HOME or the console directory link outside ~/.maru`);
+    }
+  }
+  return dir;
+}
 
 function target(options: ConsoleOptions): { file: string; module: string } {
   const root = options.root === undefined ? PACKAGE_ROOT : options.root;
@@ -49,7 +66,7 @@ function target(options: ConsoleOptions): { file: string; module: string } {
   const module = join(base, "src", "ui", "plugin.ts");
   if (!existsSync(module)) throw new AskillError("invalid_root", `${module} is missing; reinstall @staix/agent-skills at ${base}`);
   const name = options.root === undefined ? "askill.json" : `askill@${pkg.version}.json`;
-  return { file: join(pluginDir(options.home), name), module };
+  return { file: join(pluginDir(options), name), module };
 }
 
 /** acon refuses a plugin directory or manifest that is a link, another entry kind or another user's. */
@@ -90,11 +107,13 @@ export function planConsole(options: ConsoleOptions): ConsolePlan {
   const next: ConsoleRegistration = { api: 1, tool: "askill", module, sha256: createHash("sha256").update(readFileSync(module)).digest("hex") };
   const before = readRegistration(file);
   const change = !before ? "add" : same(before, next) ? "unchanged" : "replace";
-  return { mode: "preview", file, module, change, next };
+  return { mode: "preview", options, file, module, change, next };
 }
 
 /** Write the registration (0700 directory, 0600 file), the shape acon's plugin scan accepts. */
 export function applyConsole(plan: ConsolePlan): ConsoleResult {
+  // Recheck where the plugin directory resolves: a link may have changed since the preview.
+  if (pluginDir(plan.options) !== dirname(plan.file)) throw new AskillError("changed_since_preview", `${plan.file} moved since the preview; rerun askill setup console`);
   const dir = dirname(plan.file);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   chmodSync(dir, 0o700);

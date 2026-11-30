@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ConsolePlugin } from "@staix/agent-console/contract";
@@ -137,6 +137,99 @@ describe("askill setup console", () => {
       expect(box.run("setup", "console", "--root", "rel", "--json").code).toBe(2);
     } finally {
       rmSync(copy, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("console guards (sandbox only)", () => {
+  const maruTree = (b: ReturnType<typeof sandbox>) =>
+    Bun.spawnSync(["sh", "-c", `cd "${join(b.home, ".maru")}" && find . -print | sort && find . -type f -exec cat {} + && ls -ld $(find . -print | sort)`]).stdout.toString();
+
+  test("a skills home linked into ~/.maru: plugin snapshot and sync refuse, .maru unchanged", async () => {
+    const b = sandbox();
+    try {
+      mkdirSync(join(b.home, ".maru", "skills"), { recursive: true });
+      mkdirSync(b.hub, { recursive: true });
+      symlinkSync(join(b.home, ".maru", "skills"), join(b.hub, "skills"));
+      const before = maruTree(b);
+      const provider = await createPlugin(b.env).open({ home: b.hub, log: () => {} });
+      const overview = await provider.snapshot({ after: 0, panel: "overview" });
+      expect(String(overview.error)).toContain("inside ~/.maru");
+      const inboxSnap = await provider.snapshot({ after: 0, panel: "inbox" });
+      for (const item of inboxSnap.items as unknown[]) expect(inboxItemProblems(item)).toEqual([]);
+      const first = await provider.action({ action: "sync.apply", host: "claude", skills: ["yunmun"] });
+      expect(first.ok).toBe(false);
+      expect("error" in first && String(first.error)).toContain("inside ~/.maru");
+      const confirmed = await provider.action({ action: "sync.apply", host: "claude", skills: ["yunmun"], confirmed: true, fingerprint: "x" });
+      expect("error" in confirmed && String(confirmed.error)).toContain("inside ~/.maru");
+      expect(maruTree(b)).toBe(before);
+    } finally {
+      b.cleanup();
+    }
+  });
+
+  test("a console directory linked into ~/.maru: setup console refuses before any write", () => {
+    const b = sandbox();
+    try {
+      mkdirSync(join(b.home, ".maru", "console"), { recursive: true });
+      mkdirSync(b.hub, { recursive: true });
+      symlinkSync(join(b.home, ".maru", "console"), join(b.hub, "console"));
+      const before = maruTree(b);
+      for (const args of [["setup", "console", "--json"], ["setup", "console", "--apply", "--json"], ["setup", "console", "--undo", "--json"]]) {
+        const r = b.run(...args);
+        expect(r.code).toBe(1);
+        const err = JSON.parse(r.err);
+        expect(err.code).toBe("maru_root");
+        expect(err.message).toContain(join(b.hub, "console"));
+        expect(err.message).toContain("outside ~/.maru");
+      }
+      expect(maruTree(b)).toBe(before);
+    } finally {
+      b.cleanup();
+    }
+  });
+
+  test("with a linked skills home, the registration still goes to $AGENTHUB_HOME/console/plugins", () => {
+    const b = sandbox();
+    try {
+      const elsewhere = join(b.base, "elsewhere", "skills");
+      mkdirSync(elsewhere, { recursive: true });
+      mkdirSync(b.hub, { recursive: true });
+      symlinkSync(elsewhere, join(b.hub, "skills"));
+      expect(b.run("setup", "console", "--apply", "--json").code).toBe(0);
+      expect(existsSync(join(b.hub, "console", "plugins", "askill.json"))).toBe(true);
+      expect(existsSync(join(b.base, "elsewhere", "console"))).toBe(false);
+      expect(scanPlugins(b.hub).entries.map((entry) => entry.status)).toEqual(["verified"]);
+    } finally {
+      b.cleanup();
+    }
+  });
+
+  test("broken_active inbox text scopes --undo to that skill and offers --apply only while it is in the catalog", async () => {
+    const b = sandbox();
+    try {
+      const extra = join(b.base, "extra");
+      mkdirSync(join(extra, "gone skill"), { recursive: true });
+      writeFileSync(join(extra, "gone skill", "SKILL.md"), "---\nname: gone skill\ndescription: x\n---\n");
+      const home = join(b.hub, "skills");
+      mkdirSync(home, { recursive: true });
+      writeFileSync(join(home, "sources.json"), JSON.stringify({ version: 1, sources: [{ id: "extra", path: realpathSync(extra), tier: "local" }] }));
+      mkdirSync(join(home, "active"), { recursive: true });
+      // A broken active link for a skill that is still listed, and one that is gone.
+      symlinkSync(join(b.base, "missing-yunmun"), join(home, "active", "yunmun"));
+      writeFileSync(join(home, "active.json"), JSON.stringify({ yunmun: join(b.base, "missing-yunmun") }));
+      symlinkSync(join(b.base, "missing-old"), join(home, "active", "old-skill"));
+      const provider = await createPlugin(b.env).open({ home: b.hub, log: () => {} });
+      const items = (await provider.snapshot({ after: 0, panel: "inbox" })).items as { id: string; detail: string }[];
+      const listed = items.find((item) => item.id === "askill:active:yunmun")!.detail;
+      expect(listed).toContain("askill setup all --skills yunmun --apply");
+      expect(listed).toContain("askill setup all --skills yunmun --undo");
+      const gone = items.find((item) => item.id === "askill:active:old-skill")!.detail;
+      expect(gone).toContain("askill setup all --skills old-skill --undo");
+      expect(gone).not.toContain("--apply");
+      for (const item of items) expect(item.detail).not.toMatch(/setup all --undo/);
+    } finally {
+      b.cleanup();
     }
   });
 });

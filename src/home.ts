@@ -43,12 +43,17 @@ export function insideMaru(path: string, env: Env = process.env): string | undef
  * `$AGENTHUB_HOME/skills`, default `~/.agenthub/skills`. A relative `AGENTHUB_HOME` is refused,
  * as @staix/agent-hosts refuses a relative host override. Nothing here resolves under `~/.maru`.
  */
-export function skillsHome(env: Env = process.env): string {
+/** The family home as given: `$AGENTHUB_HOME`, default `~/.agenthub`. A relative value is refused. */
+export function familyHome(env: Env = process.env): string {
   const hub = env.AGENTHUB_HOME?.trim();
   if (hub && !isAbsolute(hub)) {
     throw new AskillError("relative_home", `AGENTHUB_HOME is relative ("${hub}"); unset it or supply an absolute directory`);
   }
-  const given = join(hub || join(userHome(env), ".agenthub"), "skills");
+  return resolve(hub || join(userHome(env), ".agenthub"));
+}
+
+export function skillsHome(env: Env = process.env): string {
+  const given = join(familyHome(env), "skills");
   checkState(given, env);
   return physical(given);
 }
