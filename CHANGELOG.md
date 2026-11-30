@@ -1,8 +1,21 @@
 # Changelog
 
-All notable changes to this bundle are documented here.
+All notable changes to Agent Skills and the historical skill bundle are documented here.
 
 ## [Unreleased]
+
+## [0.1.0] - 2026-12-01
+
+### Added
+
+- Publish the portable skill catalog and the `askill` CLI as `@staix/agent-skills` on npm.
+- Register local checkouts with `askill source` for live authoring. Preview, apply or undo host links with `askill setup`.
+- Register the acon plugin with `askill setup console` to browse the catalog, manage sources and preview host sync.
+
+### Changed
+
+- Move versioning and release verification to `package.json` and validate the installed npm tarball before publication.
+- Retire the OTA channel while preserving its final published revision and existing bundle releases.
 
 ## [1.2.0] - 2026-11-27
 

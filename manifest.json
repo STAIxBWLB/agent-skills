@@ -1,9 +1,6 @@
 {
   "version": 1,
-  "bundleVersion": "1.2.0",
-  "repoSlug": "STAIxBWLB/skills",
-  "channelTag": "skills-channel",
-  "minAppVersion": "1.1.6",
+  "repoSlug": "STAIxBWLB/agent-skills",
   "requires": {
     "vmem": ">=0.8.0"
   },

@@ -1,12 +1,12 @@
 #!/usr/bin/env node
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
 
 function check(tag, version, changelog, onMain) {
   if (!onMain) throw new Error("tag commit is not on main; merge the release PR before tagging");
   if (typeof version !== "string" || !/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version) || tag !== `v${version}`) {
-    throw new Error(`tag ${tag} does not match manifest bundleVersion ${version}; tag the reviewed version`);
+    throw new Error(`tag ${tag} does not match package.json version ${version}; tag the reviewed version`);
   }
   const escaped = version.replaceAll(".", "\\.");
   const section = new RegExp(`^## \\[${escaped}\\] - \\d{4}-\\d{2}-\\d{2}[ \\t]*(?:\\r?\\n|$)([\\s\\S]*?)(?=^## \\[|$(?![\\s\\S]))`, "m").exec(changelog);
@@ -36,8 +36,8 @@ if (process.argv[2] === "--self-test") {
 } else {
   try {
     const isOnMain = onMain();
-    const manifest = JSON.parse(readFileSync("manifest.json", "utf8"));
-    const notes = check(process.env.GITHUB_REF_NAME, manifest.bundleVersion, readFileSync("CHANGELOG.md", "utf8"), isOnMain);
-    writeFileSync("release-notes.txt", notes);
+    const pkg = JSON.parse(readFileSync("package.json", "utf8"));
+    check(process.env.GITHUB_REF_NAME, pkg.version, readFileSync("CHANGELOG.md", "utf8"), isOnMain);
+    console.log(`Release tag ${process.env.GITHUB_REF_NAME} matches package.json and reviewed changelog notes`);
   } catch (error) { console.error(`release-tag-check: ${error.message}`); process.exitCode = 1; }
 }

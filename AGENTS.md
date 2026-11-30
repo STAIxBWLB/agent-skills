@@ -2,28 +2,19 @@
 
 Guidance for AI agents working in this repository.
 
-- This repo is the OTA skill bundle source for the Maru app
-  (`STAIxBWLB/maru`). The repo root is the bundle root.
-- **Bundle content**: `skills/`, `envs/`, `lib/`, `docs/`,
-  `manifest.json`, `SKILL_INDEX.md`. Everything else is repo plumbing and
-  must never be referenced from bundle content.
-- `manifest.json` is the source of truth for the skill list; keep
-  `SKILL_INDEX.md` in sync by hand.
-- Skill rules: frontmatter `name` == directory name, `description`
-  required, filenames NFC-normalized, no symlinks, no runtime junk
-  (`__pycache__`, `.DS_Store`, `.venv`, ...). `make skills-verify` enforces
-  all of it — run it before every PR.
-- Skills here are prompts and references for AI runtimes, not app code.
-  Do not add executables that assume a specific machine; portable
-  Python/Node helpers go in `lib/` or `envs/default/`.
-- Releases are automatic on push to `main` (see README.md). Never hand-edit
-  the `skills-channel` prerelease or its assets; the release workflow
-  prunes all but the newest 10 revisions.
-- Change `bundleVersion` only through `make release-prepare`, except that a
-  missing or invalid value is fixed by hand in a reviewed PR. Push tags only on
-  explicit instruction.
-- `minAppVersion` in `manifest.json` changes only when a bundle needs newer
-  app code, and is coordinated with a Maru app release.
+- Install `@staix/agent-skills` from npm and run `askill`. For live authoring,
+  register the working checkout with `askill source add`.
+- Keep the npm package boundary in `package.json` `files`. Keep runtime code in
+  `bin/` and `src/`, and skill content and portable helpers in `skills/`,
+  `envs/`, `lib/` and `docs/`. Reference only packaged paths from skills.
+- Update `manifest.json` when the skill list changes and keep `SKILL_INDEX.md`
+  in sync by hand. Match each skill's frontmatter name to its directory, include
+  a description, use NFC filenames, and keep symlinks and runtime junk out.
+- Prepare releases with `make release-prepare VERSION=X.Y.Z` and submit the
+  `package.json` and changelog changes in a reviewed PR. The operator pushes
+  the matching tag after Check passes on the merged commit.
+- Retirement: preserve the published `skills-channel` revision and its assets
+  for existing Maru builds.
 - Commit messages: Conventional Commits, English (e.g.
   `feat(skills): add draft-writer`).
 - Skills that write records preserve unknown record fields.
@@ -76,10 +67,11 @@ instructions.
 
 ## Verification
 
-Run `make skills-verify` from the repository root. A successful run prints
+Run `bun run check` from the repository root before every PR. It includes
+`make skills-verify` and ends with `package-smoke ok`. The skill check prints
 `skills-verify ok: <N> skills, <M> tracked files`, then
 `check-vmem-tools: ok (vmem <version>, <N> tools, <M> bundle files)`, then
-`bundle-version self-test ok`, `release-prepare self-test ok`, and
+`release-prepare self-test ok` and
 `release-tag-check self-test ok`, and exits zero; private-reference and
 host-compat warnings print to stderr and do not change the exit code; a rule
 promoted to `fail` does.
