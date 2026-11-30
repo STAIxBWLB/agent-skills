@@ -8,3 +8,4 @@ export {
 export { applySetup, planSetup, selectHosts, undoSetup, UNSUPPORTED_HOSTS, type SetupPlan, type SetupResult, type SetupRow } from "./setup.ts";
 export { checkEnv, envHash, syncEnv, ENV_LOCKFILES, type EnvBuilder, type EnvStatus, type EnvSyncResult } from "./env.ts";
 export { meetsFloor, runDoctor, type DoctorCheck, type DoctorReport } from "./doctor.ts";
+export { applyConsole, planConsole, undoConsole, type ConsolePlan, type ConsoleResult } from "./console.ts";

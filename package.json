@@ -4,6 +4,7 @@
   "private": true,
   "description": "OTA skill bundle source for the Maru desktop app",
   "devDependencies": {
+    "@staix/agent-console": "0.2.0",
     "@tauri-apps/cli": "^2.10.0",
     "@types/bun": "1.4.4",
     "typescript": "^5.9.3"
@@ -14,6 +15,7 @@
   },
   "exports": {
     ".": "./src/index.ts",
+    "./ui-plugin": "./src/ui/plugin.ts",
     "./package.json": "./package.json"
   },
   "engines": {

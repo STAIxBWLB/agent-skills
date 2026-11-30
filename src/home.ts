@@ -39,16 +39,25 @@ export function insideMaru(path: string, env: Env = process.env): string | undef
   return path === maru || path.startsWith(`${maru}/`) ? maru : undefined;
 }
 
+/** The family home as given: `$AGENTHUB_HOME`, default `~/.agenthub`. A relative value is refused. */
+export function familyHome(env: Env = process.env): string {
+  const hub = env.AGENTHUB_HOME?.trim();
+  if (hub && !isAbsolute(hub)) {
+    throw new AskillError("relative_home", `AGENTHUB_HOME is relative ("${hub}"); unset it or supply an absolute directory`);
+  }
+  return resolve(hub || join(userHome(env), ".agenthub"));
+}
+
+/**
+ * `$AGENTHUB_HOME/skills`, default `~/.agenthub/skills`. A relative `AGENTHUB_HOME` is refused,
+ * as @staix/agent-hosts refuses a relative host override. Nothing here resolves under `~/.maru`.
+ */
 /**
  * `$AGENTHUB_HOME/skills`, default `~/.agenthub/skills`. A relative `AGENTHUB_HOME` is refused,
  * as @staix/agent-hosts refuses a relative host override. Nothing here resolves under `~/.maru`.
  */
 export function skillsHome(env: Env = process.env): string {
-  const hub = env.AGENTHUB_HOME?.trim();
-  if (hub && !isAbsolute(hub)) {
-    throw new AskillError("relative_home", `AGENTHUB_HOME is relative ("${hub}"); unset it or supply an absolute directory`);
-  }
-  const given = join(hub || join(userHome(env), ".agenthub"), "skills");
+  const given = join(familyHome(env), "skills");
   checkState(given, env);
   return physical(given);
 }
@@ -175,7 +184,8 @@ function lockPath<T>(lockFile: string, work: () => T, timeoutMs: number, beforeO
 }
 
 /** Guard cooperating writes, including lock retries. A path can still change between a check and the next syscall. */
-export function withStateWrite<T>(home: string, env: Env, lock: string, work: () => T): T {
+/** `timeoutMs` bounds the wait for a live holder; the CLI keeps the 10 minute default, the console passes a short one. */
+export function withStateWrite<T>(home: string, env: Env, lock: string, work: () => T, timeoutMs = 600_000): T {
   checkState(home, env);
   ensureHome(home);
   const parent = dirname(lock);
@@ -191,7 +201,7 @@ export function withStateWrite<T>(home: string, env: Env, lock: string, work: ()
   return lockPath(pinned, () => {
     check();
     return work();
-  }, 600_000, check, () => checkStatePath(realParent, env));
+  }, timeoutMs, check, () => checkStatePath(realParent, env));
 }
 
 /** Quote one shell argument so a copied command keeps paths with spaces whole. */
