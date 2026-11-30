@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { cpSync, existsSync, mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { activeCatalog, addSource, loadSources, removeSource, resolveSkill, skillsHome, sourceDirty } from "../src/index.ts";
-import { bin, repoRoot, sandbox, writeSkill, type Sandbox } from "./helpers.ts";
+import { bin, repoRoot, sandbox, treeSnapshot, writeSkill, type Sandbox } from "./helpers.ts";
 
 let box: Sandbox;
 beforeEach(() => { box = sandbox(); });
@@ -207,7 +207,7 @@ test("skills home rejects state directories that resolve into Maru", () => {
       expect(error).toMatchObject({ code: "maru_root" });
       expect((error as Error).message).toContain(given);
       expect((error as Error).message).toContain(maru);
-      expect((error as Error).message).toContain("Point AGENTHUB_HOME");
+      expect(error).toMatchObject({ next: expect.stringContaining("Point AGENTHUB_HOME") });
     }
   }
 });
@@ -220,4 +220,20 @@ test("a dangling sibling does not hide a registered skill", () => {
   const result = box.run("resolve", "my-skill", "--json");
   expect(result.code).toBe(0);
   expect(JSON.parse(result.out).source).toBe("local");
+});
+
+test.each(["add", "remove"] as const)("source %s refuses a home relinked into Maru", (action) => {
+  const source = join(box.base, "source");
+  writeSkill(source, "solo");
+  addSource(box.skills, "old", source, "local", true, box.env);
+  const maru = join(box.home, ".maru", "skills");
+  mkdirSync(join(box.home, ".maru"), { mode: 0o755 });
+  renameSync(box.skills, maru);
+  symlinkSync(maru, box.skills);
+  const before = treeSnapshot(maru);
+  const run = () => action === "add"
+    ? addSource(box.skills, "new", source, "local", true, box.env)
+    : removeSource(box.skills, "old", true, box.env);
+  expect(run).toThrow(expect.objectContaining({ code: "maru_root", next: expect.any(String) }));
+  expect(treeSnapshot(maru)).toEqual(before);
 });

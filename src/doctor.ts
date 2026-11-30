@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { classifySkillTarget, EntryRefusal, resolveSkillRoots, type SkillHostId } from "@staix/agent-hosts";
 import { checkEnv } from "./env.ts";
 import { AskillError, homePaths, physical, shellQuote, userHome, type Env } from "./home.ts";
-import { activeForeign, activeLedger, maruRow, readActive, receiptRecovery, scanReceipts, skillHosts } from "./setup.ts";
+import { activeForeign, activeLedger, maruRow, readActive, receiptFilename, receiptRecovery, scanReceipts, skillHosts } from "./setup.ts";
 import { activeCatalog, sourceDirty } from "./sources.ts";
 
 export type CheckLevel = "ok" | "warn" | "fail";
@@ -76,13 +76,17 @@ export function runDoctor(options: DoctorOptions): DoctorReport {
   } catch (error) {
     add({ id: "active-ledger", level: "fail", message: (error as Error).message, next: (error as AskillError).next });
   }
+  let active: ReturnType<typeof readActive> | undefined;
+  const owned = new Set<string>();
   try {
-    for (const link of readActive(home)) {
+    active = readActive(home);
+    for (const link of active) {
       const foreign = ledger && activeForeign(home, link.name, ledger);
       if (foreign) {
         add({ id: `active:${link.name}`, level: "fail", message: `${foreign.code}: ${foreign.message}`, next: foreign.next });
         continue;
       }
+      if (ledger) owned.add(link.name);
       if (!link.broken) continue;
       // A skill still in the catalog can be relinked; one that is gone is unlinked instead.
       const next = known.has(link.name)
@@ -96,17 +100,24 @@ export function runDoctor(options: DoctorOptions): DoctorReport {
 
   // Each receipt and each host root is checked on its own, so one refusal never hides the other checks.
   const receiptDir = homePaths(home).receipts;
-  let receipts: ReturnType<typeof scanReceipts>["entries"] = [];
+  let inspection: ReturnType<typeof scanReceipts> | undefined;
+  const names = new Set(active?.map((link) => link.name));
   try {
-    const inspection = scanReceipts(home);
-    receipts = inspection.entries;
+    inspection = scanReceipts(home);
     for (const [file, cause] of inspection.failures) {
       add({ id: `receipt:${file}`, level: "fail", message: `invalid-receipt: ${file} cannot be used: ${cause}`, next: receiptRecovery(file) });
     }
   } catch (error) {
-    add({ id: "receipts", level: "fail", message: `${receiptDir} cannot be read: ${(error as Error).message}` });
+    add({ id: "receipts", level: "fail", message: `${receiptDir} cannot be read: ${(error as Error).message}`, next: "Restore read access to the receipts directory, then run askill doctor" });
   }
-  for (const receipt of receipts) {
+  const receiptNames = new Set(inspection?.entries.map((receipt) => receipt.name));
+  for (const name of owned) {
+    if (!inspection || receiptNames.has(name)
+      || skillHosts().some((host) => inspection.failures.has(join(receiptDir, receiptFilename(host, name))))) continue;
+    add({ id: `active-orphan:${name}`, level: "fail", message: `active/${name} is owned by askill and has no host receipt`,
+      next: `askill setup all --skills ${shellQuote(name)} --undo` });
+  }
+  for (const receipt of inspection?.entries ?? []) {
     const id = `receipt:${receipt.host}:${receipt.name}`;
     const undo = `askill setup ${receipt.host} --skills ${shellQuote(receipt.name)} --undo`;
     let kind: string;
@@ -120,6 +131,13 @@ export function runDoctor(options: DoctorOptions): DoctorReport {
         : undo;
       add({ id, level: "fail", message: `${code}: ${reason}`, next });
       continue;
+    }
+    if (active && !names.has(receipt.name)) {
+      add({ id: `active-missing:${receipt.host}:${receipt.name}`, level: "fail",
+        message: `${receipt.file} records a host installation with no active/${receipt.name}`,
+        next: known.has(receipt.name)
+          ? `askill setup ${receipt.host} --skills ${shellQuote(receipt.name)} --root ${shellQuote(join(receipt.targetPath, ".."))} --apply`
+          : undo });
     }
     if (kind !== "owned-symlink") {
       add({ id, level: "warn", message: `${receipt.targetPath} is ${kind}, not the link askill recorded`, next: `askill setup ${receipt.host} --skills ${shellQuote(receipt.name)}` });

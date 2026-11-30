@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { lstatSync, readdirSync, readFileSync, readlinkSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -47,4 +47,13 @@ export function writeSkill(dir: string, name: string, description = `${name} tes
   mkdirSync(skillDir, { recursive: true });
   writeFileSync(join(skillDir, "SKILL.md"), `---\nname: ${name}\ndescription: ${description}\n---\n\nBody.\n`);
   return skillDir;
+}
+
+/** Include names, modes and bytes without following any symlinks. */
+export function treeSnapshot(path: string): unknown {
+  const stat = lstatSync(path);
+  const mode = stat.mode & 0o777;
+  if (stat.isSymbolicLink()) return [mode, readlinkSync(path)];
+  if (stat.isDirectory()) return [mode, readdirSync(path).sort().map((name) => [name, treeSnapshot(join(path, name))])];
+  return [mode, readFileSync(path, "utf8")];
 }

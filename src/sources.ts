@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { loadCatalog, loadSourceDir, type Catalog, type CatalogSkill, type SourceTier } from "./catalog.ts";
-import { AskillError, ensureHome, homePaths, physical, shellQuote, withLock, writeAtomic } from "./home.ts";
+import { AskillError, checkState, homePaths, physical, shellQuote, withStateWrite, writeAtomic, type Env } from "./home.ts";
 
 export type RegisteredTier = Exclude<SourceTier, "core">;
 export const SOURCE_TIERS: readonly RegisteredTier[] = ["core-override", "private", "local"];
@@ -46,13 +46,13 @@ export function loadSources(home: string): SourceEntry[] {
  * overwrite each other. `change` sees the locked read; unknown fields on the file and on the
  * entries it keeps are written back unchanged.
  */
-function updateSources(home: string, change: (current: SourceEntry[]) => SourceEntry[]): void {
-  ensureHome(home);
-  withLock(join(home, ".sources.lock"), () => {
+function updateSources(home: string, env: Env, change: (current: SourceEntry[]) => SourceEntry[]): void {
+  withStateWrite(home, env, join(home, ".sources.lock"), () => {
     const current = readSourcesFile(home);
     const byId = new Map(current.sources.map((entry) => [entry.id, entry]));
     const next = change(current.sources.map(({ id, path, tier }) => ({ id, path, tier })))
       .map((entry) => ({ ...byId.get(entry.id), ...entry }));
+    checkState(home, env);
     writeAtomic(homePaths(home).sources, JSON.stringify({ ...current, version: 1, sources: next }, null, 2) + "\n");
   });
 }
@@ -75,7 +75,7 @@ export interface SourceChange {
 }
 
 /** Register a source directory. Without `apply` it only validates and reports what it would add. */
-export function addSource(home: string, id: string, path: string, tier: RegisteredTier, apply: boolean): SourceChange {
+export function addSource(home: string, id: string, path: string, tier: RegisteredTier, apply: boolean, env: Env = process.env): SourceChange {
   if (!ID.test(id) || id === "core") {
     throw new AskillError("invalid_source", `Invalid source id "${id}"; use lowercase letters, digits, ".", "_" or "-", and not "core"`);
   }
@@ -86,6 +86,7 @@ export function addSource(home: string, id: string, path: string, tier: Register
   if (!existsSync(path) || !statSync(path).isDirectory()) {
     throw new AskillError("invalid_source", `Source path ${path} is not a directory; supply an existing skills checkout or directory`);
   }
+  if (apply) checkState(home, env);
   checkAddable(loadSources(home), id, tier);
   const source: SourceEntry = { id, path: physical(path), tier };
   if (tier === "core-override" && !existsSync(`${source.path}/manifest.json`)) {
@@ -96,7 +97,7 @@ export function addSource(home: string, id: string, path: string, tier: Register
     throw new AskillError("empty_source", `${source.path} has no skills: add a folder with SKILL.md, a folder of skill folders, or a checkout with manifest.json`);
   }
   if (apply) {
-    updateSources(home, (current) => {
+    updateSources(home, env, (current) => {
       checkAddable(current, id, tier);
       return [...current, source];
     });
@@ -105,15 +106,16 @@ export function addSource(home: string, id: string, path: string, tier: Register
 }
 
 /** Unregister a source. Its directory is never touched. */
-export function removeSource(home: string, id: string, apply: boolean): SourceChange {
+export function removeSource(home: string, id: string, apply: boolean, env: Env = process.env): SourceChange {
   const find = (sources: SourceEntry[]) => {
     const source = sources.find((entry) => entry.id === id);
     if (!source) throw new AskillError("unknown_source", `Unknown source "${id}"`, "askill source list");
     return source;
   };
+  if (apply) checkState(home, env);
   let source = find(loadSources(home));
   if (apply) {
-    updateSources(home, (current) => {
+    updateSources(home, env, (current) => {
       source = find(current);
       return current.filter((entry) => entry.id !== id);
     });

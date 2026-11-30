@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { checkEnv, envHash, syncEnv } from "../src/index.ts";
 import { runStep } from "../src/env.ts";
-import { repoRoot, sandbox, type Sandbox } from "./helpers.ts";
+import { repoRoot, sandbox, treeSnapshot, type Sandbox } from "./helpers.ts";
 
 let box: Sandbox;
 let envDir: string;
@@ -154,4 +154,57 @@ console.log(JSON.stringify({ ok: true }));
   test("a missing build tool is env_tool_missing with a next step", () => {
     expect(() => runStep(["askill-no-such-tool"], box.base)).toThrow("is not on PATH");
   });
+});
+
+test.each(["home", "env"])("env sync refuses when %s was relinked into Maru", (state) => {
+  const maru = join(box.home, ".maru", "skills");
+  mkdirSync(maru, { recursive: true, mode: 0o755 });
+  mkdirSync(box.skills, { recursive: true });
+  writeFileSync(join(maru, "sentinel"), "legacy");
+  const path = state === "home" ? box.skills : join(box.skills, "env");
+  if (state === "home") rmSync(path, { recursive: true });
+  symlinkSync(maru, path);
+  const before = treeSnapshot(maru);
+  expect(() => syncEnv(envDir, box.skills, true, fake([]), box.env))
+    .toThrow(expect.objectContaining({ code: "maru_root", next: expect.any(String) }));
+  expect(treeSnapshot(maru)).toEqual(before);
+});
+
+test.each([false, true])("env sync leaves Maru untouched when env is relinked during a build (builder fails: %s)", (fail) => {
+  const maru = join(box.home, ".maru", "skills");
+  const env = join(box.skills, "env");
+  const oldEnv = join(box.base, "abandoned-env");
+  const hash = envHash(envDir);
+  mkdirSync(join(maru, hash), { recursive: true, mode: 0o755 });
+  writeFileSync(join(maru, hash, "sentinel"), "legacy");
+  const before = treeSnapshot(maru);
+  expect(() => syncEnv(envDir, box.skills, true, (target) => {
+    writeFileSync(join(target, "partial"), "partial build");
+    renameSync(env, oldEnv);
+    symlinkSync(maru, env);
+    if (fail) throw new Error("builder failed");
+  }, box.env)).toThrow(expect.objectContaining({ code: "maru_root", message: expect.stringContaining("cleanup left the staged build") }));
+  expect(treeSnapshot(maru)).toEqual(before);
+  expect(readFileSync(join(oldEnv, hash, "partial"), "utf8")).toBe("partial build");
+  expect(existsSync(join(oldEnv, hash, ".askill-env-complete"))).toBe(false);
+});
+
+test("env check rejects external current and sync rebuilds an invalid completion marker", () => {
+  const hash = envHash(envDir);
+  const env = join(box.skills, "env");
+  const current = join(env, "current");
+  const external = join(box.base, "external", hash);
+  mkdirSync(external, { recursive: true });
+  mkdirSync(env, { recursive: true });
+  writeFileSync(join(external, ".askill-env-complete"), hash);
+  symlinkSync(external, current);
+  expect(checkEnv(envDir, box.skills).state).toBe("broken");
+  const first = syncEnv(envDir, box.skills, true, fake([]), box.env);
+  expect(first.state).toBe("ready");
+  expect(first.built).toBe(true);
+  expect(readlinkSync(current)).toBe(hash);
+  writeFileSync(join(env, hash, ".askill-env-complete"), "wrong hash");
+  expect(checkEnv(envDir, box.skills).state).toBe("broken");
+  expect(syncEnv(envDir, box.skills, true, fake([]), box.env)).toMatchObject({ state: "ready", built: true });
+  expect(readFileSync(join(external, ".askill-env-complete"), "utf8")).toBe(hash);
 });

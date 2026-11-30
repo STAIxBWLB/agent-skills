@@ -124,3 +124,34 @@ describe("askill doctor", () => {
     expect(doctor().checks.find((c) => c.id === "active:solo")?.next).toBe("askill setup all --skills solo --undo");
   });
 });
+
+test("doctor detects missing active links and orphaned active links with working recovery", () => {
+  expect(box.run("setup", "claude", "--skills", "yunmun", "--apply").code).toBe(0);
+  const active = join(box.skills, "active", "yunmun");
+  rmSync(active);
+  expect(ids(doctor(), "fail")).toContain("active-missing:claude:yunmun");
+  expect(box.run("setup", "claude", "--skills", "yunmun", "--root", box.claudeRoot, "--apply").code).toBe(0);
+  expect(ids(doctor(), "fail")).not.toContain("active-missing:claude:yunmun");
+  const dir = join(box.skills, "receipts");
+  rmSync(join(dir, readdirSync(dir)[0]!));
+  const orphan = doctor().checks.find((check) => check.id === "active-orphan:yunmun");
+  expect(orphan).toMatchObject({ level: "fail", next: "askill setup all --skills yunmun --undo" });
+  expect(box.run("setup", "all", "--skills", "yunmun", "--undo").code).toBe(0);
+  expect(existsSync(active)).toBe(false);
+  expect(ids(doctor(), "fail")).not.toContain("active-orphan:yunmun");
+});
+
+test("doctor accepts different host sources and does not infer orphans from unreadable receipts", () => {
+  expect(box.run("setup", "claude", "--skills", "yunmun", "--apply").code).toBe(0);
+  const source = join(box.base, "override");
+  writeSkill(join(source, "skills"), "yunmun");
+  writeFileSync(join(source, "manifest.json"), JSON.stringify({ skills: [{ name: "yunmun", path: "skills/yunmun", tags: [] }] }));
+  addSource(box.skills, "override", source, "core-override", true, box.env);
+  expect(box.run("setup", "codex", "--skills", "yunmun", "--apply").code).toBe(0);
+  expect(ids(doctor(), "fail")).toEqual([]);
+  const dir = join(box.skills, "receipts");
+  for (const file of readdirSync(dir)) writeFileSync(join(dir, file), "{broken");
+  const failed = ids(doctor(), "fail");
+  expect(failed.filter((id) => id.startsWith("receipt:"))).toHaveLength(2);
+  expect(failed).not.toContain("active-orphan:yunmun");
+});

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
-import { AskillError, ensureHome, homePaths, swapSymlink, withLock } from "./home.ts";
+import { AskillError, checkState, checkStatePath, homePaths, physical, swapSymlink, withStateWrite, writeAtomic, type Env } from "./home.ts";
 
 /** Files in `envs/default/` whose bytes define the shared helper environment. */
 export const ENV_LOCKFILES = [".python-version", "pyproject.toml", "uv.lock", "package.json", "pnpm-lock.yaml"] as const;
@@ -31,17 +31,29 @@ export interface EnvStatus {
   envDir: string;
 }
 
+function completeEnv(env: string, hash: string): boolean {
+  if (!/^[a-f0-9]{16}$/.test(hash)) return false;
+  const target = join(physical(env), hash);
+  try {
+    return physical(target) === target && lstatSync(join(target, COMPLETE)).isFile()
+      && readFileSync(join(target, COMPLETE), "utf8").trim() === hash;
+  } catch {
+    return false;
+  }
+}
+
 /** Compare `env/current` with the hash of the bundled `envs/default/` lockfiles. Writes nothing. */
 export function checkEnv(envDir: string, home: string): EnvStatus {
   const hash = envHash(envDir);
-  const { envCurrent } = homePaths(home);
-  let current: string | null = null;
+  const { env, envCurrent } = homePaths(home);
+  let current: string;
   try {
     current = basename(readlinkSync(envCurrent));
-  } catch {
-    return { state: "missing", hash, current, path: envCurrent, envDir };
+  } catch (error) {
+    const state = (error as NodeJS.ErrnoException).code === "ENOENT" ? "missing" : "broken";
+    return { state, hash, current: null, path: envCurrent, envDir };
   }
-  if (!existsSync(join(envCurrent, COMPLETE))) return { state: "broken", hash, current, path: envCurrent, envDir };
+  if (physical(envCurrent) !== join(physical(env), current) || !completeEnv(env, current)) return { state: "broken", hash, current, path: envCurrent, envDir };
   return { state: current === hash ? "ready" : "drift", hash, current, path: envCurrent, envDir };
 }
 
@@ -65,8 +77,9 @@ export function runStep(argv: string[], cwd: string, env: Record<string, string>
 }
 
 /** Default builder: `uv sync --frozen` into `.venv` and `pnpm install --frozen-lockfile` for node_modules. */
-export const defaultBuilder: EnvBuilder = (target) => {
+export const defaultBuilder = (target: string, check: () => void = () => {}): void => {
   runStep(["uv", "sync", "--frozen", "--no-install-project"], target, { UV_PROJECT_ENVIRONMENT: join(target, ".venv") });
+  check();
   runStep(["pnpm", "install", "--frozen-lockfile", "--ignore-workspace"], target);
 };
 
@@ -79,34 +92,54 @@ export interface EnvSyncResult extends EnvStatus {
  * Build `env/<hash>/` when it is not complete, then flip `env/current` with an atomic symlink
  * rename. A failed build removes its directory and leaves `current` as it was.
  */
-export function syncEnv(envDir: string, home: string, apply: boolean, build: EnvBuilder = defaultBuilder): EnvSyncResult {
+export function syncEnv(envDir: string, home: string, apply: boolean, build: EnvBuilder = defaultBuilder, callerEnv: Env = process.env): EnvSyncResult {
   if (!apply) return { ...checkEnv(envDir, home), applied: false, built: false };
   const { env } = homePaths(home);
-  ensureHome(home);
-  ensureHome(env);
   // One lock per env home keeps the build and shared env/current flip in order across hashes.
-  return withLock(join(env, ".sync.lock"), () => {
+  return withStateWrite(home, callerEnv, join(env, ".sync.lock"), () => {
     const status = checkEnv(envDir, home);
     if (status.state === "ready") return { ...status, applied: false, built: false };
-    const final = join(env, status.hash);
+    const originalEnv = physical(env);
+    const final = join(originalEnv, status.hash);
+    const check = () => {
+      checkState(home, callerEnv);
+      checkStatePath(final, callerEnv);
+      if (physical(env) !== originalEnv || physical(final) !== final) {
+        throw new AskillError("state_changed", `${env} or ${final} moved during the build`,
+          "Restore the state directory or retry after it stops moving");
+      }
+    };
     let built = false;
-    if (!existsSync(join(final, COMPLETE))) {
+    if (!completeEnv(env, status.hash)) {
       // Build in place (a venv records its absolute path), then mark it complete. A partial
       // directory left by a crashed build is rebuilt from scratch.
+      checkState(home, callerEnv);
       rmSync(final, { recursive: true, force: true });
       mkdirSync(final, { mode: 0o700 });
       try {
+        check();
         for (const name of ENV_LOCKFILES) {
-          if (existsSync(join(envDir, name))) cpSync(join(envDir, name), join(final, name));
+          if (existsSync(join(envDir, name))) cpSync(join(envDir, name), join(final, name), { dereference: true });
         }
-        build(final);
-        writeFileSync(join(final, COMPLETE), `${status.hash}\n`, { mode: 0o600 });
+        check();
+        if (build === defaultBuilder) defaultBuilder(final, check);
+        else build(final);
+        check();
+        writeAtomic(join(final, COMPLETE), `${status.hash}\n`);
         built = true;
       } catch (error) {
-        rmSync(final, { recursive: true, force: true });
+        try {
+          check();
+          rmSync(final, { recursive: true, force: true });
+        } catch (cleanup) {
+          throw new AskillError(cleanup instanceof AskillError ? cleanup.code : "io_error",
+            `${(error as Error).message}; cleanup left the staged build for ${status.hash} in the original env directory (${originalEnv} before it moved): ${(cleanup as Error).message}`,
+            "Restore the state path or its permissions, inspect the incomplete build, then run askill env sync --apply");
+        }
         throw error;
       }
     }
+    check();
     swapSymlink(homePaths(home).envCurrent, status.hash);
     return { ...checkEnv(envDir, home), applied: true, built };
   });

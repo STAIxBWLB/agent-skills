@@ -49,19 +49,21 @@ export function skillsHome(env: Env = process.env): string {
     throw new AskillError("relative_home", `AGENTHUB_HOME is relative ("${hub}"); unset it or supply an absolute directory`);
   }
   const given = join(hub || join(userHome(env), ".agenthub"), "skills");
-  const home = physical(given);
-  const { receipts, active, env: helperEnv } = homePaths(given);
-  for (const [path, resolved] of [
-    [given, home],
-    [receipts, physical(receipts)],
-    [active, physical(active)],
-    [helperEnv, physical(helperEnv)],
-  ]) {
-    if (insideMaru(resolved, env)) {
-      throw new AskillError("maru_root", `${path} resolves to ${resolved}, inside ~/.maru. Point AGENTHUB_HOME or the state directory link outside ~/.maru`);
-    }
+  checkState(given, env);
+  return physical(given);
+}
+
+export function checkStatePath(path: string, env: Env): void {
+  const resolved = physical(path);
+  if (insideMaru(resolved, env)) {
+    throw new AskillError("maru_root", `${path} resolves to ${resolved}, inside ~/.maru`,
+      "Point AGENTHUB_HOME or the state directory link outside ~/.maru, then retry");
   }
-  return home;
+}
+
+export function checkState(home: string, env: Env): void {
+  const { receipts, active, env: helperEnv } = homePaths(home);
+  for (const path of [home, receipts, active, helperEnv]) checkStatePath(path, env);
 }
 
 /** Create the skills home with mode 0700. */
@@ -111,9 +113,14 @@ const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(
  * unlinks the path only while it is still the file this call created (same device and inode).
  */
 export function withLock<T>(lockFile: string, work: () => T, timeoutMs = 600_000): T {
+  return lockPath(lockFile, work, timeoutMs);
+}
+
+function lockPath<T>(lockFile: string, work: () => T, timeoutMs: number, beforeOpen?: () => void, beforeUnlink?: () => void): T {
   mkdirSync(dirname(lockFile), { recursive: true, mode: 0o700 });
   const deadline = Date.now() + timeoutMs;
   for (;;) {
+    beforeOpen?.();
     let fd: number | undefined;
     try {
       fd = openSync(lockFile, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
@@ -127,6 +134,7 @@ export function withLock<T>(lockFile: string, work: () => T, timeoutMs = 600_000
         return work();
       } finally {
         try {
+          beforeUnlink?.();
           const named = lstatSync(lockFile);
           if (named.dev === mine.dev && named.ino === mine.ino) unlinkSync(lockFile);
         } catch {
@@ -164,6 +172,26 @@ export function withLock<T>(lockFile: string, work: () => T, timeoutMs = 600_000
     }
     sleep(50);
   }
+}
+
+/** Guard cooperating writes, including lock retries. A path can still change between a check and the next syscall. */
+export function withStateWrite<T>(home: string, env: Env, lock: string, work: () => T): T {
+  checkState(home, env);
+  ensureHome(home);
+  const parent = dirname(lock);
+  const realParent = physical(parent);
+  const pinned = join(realParent, basename(lock));
+  const check = () => {
+    checkState(home, env);
+    if (physical(parent) !== realParent) {
+      throw new AskillError("state_changed", `${parent} moved while acquiring ${lock}`, "Restore the state directory or retry after it stops moving");
+    }
+  };
+  check();
+  return lockPath(pinned, () => {
+    check();
+    return work();
+  }, 600_000, check, () => checkStatePath(realParent, env));
 }
 
 /** Quote one shell argument so a copied command keeps paths with spaces whole. */

@@ -1,8 +1,9 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { activeCatalog, addSource, applySetup, planSetup, undoSetup } from "../src/index.ts";
-import { repoRoot, sandbox, writeSkill, type Sandbox } from "./helpers.ts";
+import { setupWrites } from "../src/setup.ts";
+import { repoRoot, sandbox, treeSnapshot, writeSkill, type Sandbox } from "./helpers.ts";
 
 let box: Sandbox;
 beforeEach(() => { box = sandbox(); });
@@ -445,4 +446,244 @@ for (let i = 0; i < 6; i++) {
     expect(readFileSync(sentinel, "utf8")).toBe("legacy bytes");
   });
 
+});
+
+test.each(["apply", "undo"] as const)("%s refuses relinked setup state without changing Maru", (action) => {
+  for (const state of ["active", "receipts", "env", "home"]) {
+    const local = sandbox();
+    try {
+      const maru = join(local.home, ".maru", "skills");
+      mkdirSync(maru, { recursive: true, mode: 0o755 });
+      writeFileSync(join(maru, "sentinel"), "legacy");
+      const options = { target: "claude", home: local.skills, env: local.env, skills: ["yunmun"] };
+      const preview = planSetup({ ...options, catalog: activeCatalog(repoRoot, local.skills) });
+      if (action === "undo") applySetup(preview, local.skills);
+      mkdirSync(local.skills, { recursive: true });
+      const path = state === "home" ? local.skills : join(local.skills, state);
+      const destination = existsSync(path) ? join(maru, state) : maru;
+      if (destination !== maru) renameSync(path, destination);
+      symlinkSync(destination, path);
+      const before = treeSnapshot(maru);
+      const run = () => action === "apply" ? applySetup(preview, local.skills) : undoSetup(options);
+      expect(run).toThrow(expect.objectContaining({ code: "maru_root", next: expect.any(String) }));
+      expect(treeSnapshot(maru)).toEqual(before);
+      expect(existsSync(join(local.claudeRoot, "yunmun"))).toBe(action === "undo");
+    } finally {
+      local.cleanup();
+    }
+  }
+});
+
+test("apply refuses state relinked while waiting without touching Maru", () => {
+  const maru = join(box.home, ".maru", "skills");
+  mkdirSync(maru, { recursive: true, mode: 0o755 });
+  writeFileSync(join(maru, "sentinel"), "legacy");
+  mkdirSync(box.skills, { recursive: true });
+  const lock = join(box.skills, ".setup.lock");
+  const active = join(box.skills, "active");
+  writeFileSync(lock, String(process.pid));
+  const preview = plan(["yunmun"]);
+  const before = treeSnapshot(maru);
+  const wait = spyOn(Atomics, "wait").mockImplementationOnce(() => {
+    symlinkSync(maru, active);
+    rmSync(lock);
+    return "timed-out";
+  });
+  try {
+    expect(() => applySetup(preview, box.skills)).toThrow(expect.objectContaining({ code: "maru_root" }));
+    expect(wait).toHaveBeenCalledTimes(1);
+    expect(treeSnapshot(maru)).toEqual(before);
+    expect(existsSync(box.claudeRoot)).toBe(false);
+  } finally {
+    wait.mockRestore();
+  }
+});
+
+test.each(["add", "replace", "unchanged", "second-host"] as const)(
+  "apply restores the pre-row active state when agent-hosts refuses %s", (scenario) => {
+    if (scenario !== "add") applySetup(plan(["yunmun"]), box.skills);
+    if (scenario === "replace" || scenario === "second-host") {
+      const source = join(box.base, "override");
+      writeSkill(join(source, "skills"), "yunmun");
+      writeFileSync(join(source, "manifest.json"), JSON.stringify({ skills: [{ name: "yunmun", path: "skills/yunmun", tags: [] }] }));
+      addSource(box.skills, "override", source, "core-override", true, box.env);
+    }
+    const target = scenario === "second-host" ? "codex" : "claude";
+    const preview = plan(["yunmun"], target);
+    expect(preview.rows[0]?.change).toBe(scenario === "second-host" ? "add" : scenario);
+    const active = join(box.skills, "active", "yunmun");
+    const ledger = join(box.skills, "active.json");
+    const before = [active, ledger].map((file) => existsSync(file) ? treeSnapshot(file) : undefined);
+    const hostLink = join(target === "claude" ? box.claudeRoot : join(box.home, ".codex", "skills"), "yunmun");
+    mkdirSync(join(hostLink, ".."), { recursive: true });
+    rmSync(hostLink, { force: true });
+    symlinkSync(box.base, hostLink);
+    expect(applySetup(preview, box.skills).rows[0]).toMatchObject({ change: "refused", next: expect.stringContaining("--apply") });
+    const after = [active, ledger].map((file) => existsSync(file) ? treeSnapshot(file) : undefined);
+    expect(after[0]).toEqual(before[0]);
+    expect(JSON.parse(existsSync(ledger) ? readFileSync(ledger, "utf8") : "{}"))
+      .toEqual(before[1] ? JSON.parse((before[1] as [number, string])[1]) : {});
+    expect(readlinkSync(hostLink)).toBe(box.base);
+  },
+);
+
+test.skipIf(process.getuid?.() === 0)("read-only active directory prevents apply from touching the host", () => {
+  const active = join(box.skills, "active");
+  mkdirSync(active, { recursive: true });
+  chmodSync(active, 0o500);
+  try {
+    expect(applySetup(plan(["yunmun"]), box.skills).rows[0]).toMatchObject({ change: "refused", next: expect.stringContaining("--apply") });
+    expect(existsSync(join(box.claudeRoot, "yunmun"))).toBe(false);
+    expect(readdirSync(active)).toEqual([]);
+    expect(readdirSync(join(box.skills, "receipts"))).toEqual([]);
+  } finally {
+    chmodSync(active, 0o700);
+  }
+});
+
+test("ledger write failure rolls back the active link before touching the host", () => {
+  const hook = spyOn(setupWrites, "writeAtomic").mockImplementationOnce(() => { throw new Error("ledger publication failed"); });
+  try {
+    expect(applySetup(plan(["yunmun"]), box.skills).rows[0]).toMatchObject({ change: "refused", next: expect.stringContaining("--apply") });
+    expect(existsSync(join(box.claudeRoot, "yunmun"))).toBe(false);
+    expect(existsSync(join(box.skills, "active", "yunmun"))).toBe(false);
+    expect(readdirSync(join(box.skills, "receipts"))).toEqual([]);
+  } finally {
+    hook.mockRestore();
+  }
+});
+
+test("apply keeps matching active state after a host publication throws after rename", () => {
+  const apply = setupWrites.applySkillEntry;
+  const hook = spyOn(setupWrites, "applySkillEntry").mockImplementationOnce((preview) => {
+    apply(preview);
+    const dir = join(box.skills, "receipts");
+    const file = join(dir, readdirSync(dir)[0]!);
+    const receipt = JSON.parse(readFileSync(file, "utf8"));
+    receipt.pending = {
+      previous: null,
+      temporary: { ...receipt.installed, targetPath: join(box.claudeRoot, ".agent-hosts-skill-00000000-0000-0000-0000-000000000000.tmp") },
+    };
+    writeFileSync(file, JSON.stringify(receipt));
+    throw new Error("receipt commit failed after rename");
+  });
+  try {
+    const result = applySetup(plan(["yunmun"]), box.skills);
+    expect(result.rows[0]).toMatchObject({ change: "refused", reason: expect.stringContaining("matching active state"), next: expect.stringContaining("--apply") });
+    expect(JSON.parse(readFileSync(join(box.skills, "active.json"), "utf8")).yunmun)
+      .toBe(readlinkSync(join(box.skills, "active", "yunmun")));
+    expect(box.run("setup", "claude", "--skills", "yunmun", "--apply").code).toBe(0);
+  } finally {
+    hook.mockRestore();
+  }
+});
+
+test.each([
+  { failure: "read-only active", rootOnly: false },
+  { failure: "ledger write", rootOnly: false },
+  { failure: "ledger write", rootOnly: true },
+])("undo can retry after $failure during cleanup (root specified: $rootOnly)", ({ failure, rootOnly }) => {
+  if (failure === "read-only active" && process.getuid?.() === 0) return;
+  applySetup(plan(["yunmun"]), box.skills);
+  const undo = { target: "claude", skills: ["yunmun"], home: box.skills, env: box.env };
+  const active = join(box.skills, "active");
+  const hook = failure === "ledger write"
+    ? spyOn(setupWrites, "writeAtomic").mockImplementationOnce(() => { throw new Error("cleanup blocked"); })
+    : undefined;
+  if (!hook) chmodSync(active, 0o500);
+  try {
+    const first = undoSetup(rootOnly ? { ...undo, root: box.claudeRoot } : undo);
+    expect(first.rows.map((row) => row.change)).toEqual(["removed", "refused"]);
+    expect(first.rows[1]?.next).toContain("--undo");
+    expect(readdirSync(join(box.skills, "receipts"))).toEqual([]);
+    expect(existsSync(join(box.claudeRoot, "yunmun"))).toBe(false);
+  } finally {
+    hook?.mockRestore();
+    chmodSync(active, 0o700);
+  }
+  expect(undoSetup({ ...undo, root: box.claudeRoot }).rows).toEqual([]);
+  expect(undoSetup({ ...undo, skills: ["gaejosik"] }).rows).toEqual([]);
+  expect(undoSetup(undo).rows[0]).toMatchObject({ name: "yunmun", change: "removed" });
+  expect(existsSync(join(active, "yunmun"))).toBe(false);
+  expect(JSON.parse(readFileSync(join(box.skills, "active.json"), "utf8"))).toEqual({});
+});
+
+test("duplicate selected skills install once", () => {
+  const result = box.run("setup", "claude", "--skills", "yunmun,yunmun", "--apply", "--json");
+  expect(result.code).toBe(0);
+  expect(JSON.parse(result.out).rows).toHaveLength(1);
+});
+
+test("apply keeps completed rows when a later row sees state relinked into Maru", () => {
+  const maru = join(box.home, ".maru", "skills");
+  const active = join(box.skills, "active");
+  mkdirSync(maru, { recursive: true, mode: 0o755 });
+  writeFileSync(join(maru, "sentinel"), "legacy");
+  const before = treeSnapshot(maru);
+  const apply = setupWrites.applySkillEntry;
+  const hook = spyOn(setupWrites, "applySkillEntry").mockImplementationOnce((preview) => {
+    const result = apply(preview);
+    renameSync(active, join(box.base, "former-active"));
+    symlinkSync(maru, active);
+    return result;
+  });
+  try {
+    const result = applySetup(plan(["yunmun", "gaejosik"]), box.skills);
+    expect(result.rows).toMatchObject([
+      { name: "yunmun", change: "add" },
+      { name: "gaejosik", change: "refused", code: "maru_root" },
+    ]);
+    expect(treeSnapshot(maru)).toEqual(before);
+    expect(existsSync(join(box.claudeRoot, "yunmun"))).toBe(true);
+    expect(existsSync(join(box.claudeRoot, "gaejosik"))).toBe(false);
+  } finally {
+    hook.mockRestore();
+  }
+});
+
+test.skipIf(process.getuid?.() === 0)("undo leaves owned active state intact when receipts cannot be enumerated", () => {
+  applySetup(plan(["yunmun"]), box.skills);
+  const receipts = join(box.skills, "receipts");
+  const active = join(box.skills, "active", "yunmun");
+  const ledger = join(box.skills, "active.json");
+  const before = [treeSnapshot(active), treeSnapshot(ledger)];
+  chmodSync(receipts, 0o000);
+  try {
+    expect(() => undoSetup({ target: "claude", home: box.skills, env: box.env })).toThrow();
+    expect([treeSnapshot(active), treeSnapshot(ledger)]).toEqual(before);
+  } finally {
+    chmodSync(receipts, 0o700);
+  }
+});
+
+test.skipIf(process.getuid?.() === 0)("apply explains how to repair active state when rollback is blocked", () => {
+  const active = join(box.skills, "active");
+  const hook = spyOn(setupWrites, "applySkillEntry").mockImplementationOnce(() => {
+    chmodSync(active, 0o500);
+    throw new Error("host write failed");
+  });
+  try {
+    const result = applySetup(plan(["yunmun"]), box.skills);
+    expect(result.rows[0]).toMatchObject({
+      change: "refused",
+      reason: expect.stringContaining("active state could not be fully restored"),
+      next: expect.stringContaining("active.json entry to absent"),
+    });
+    expect(lstatSync(join(active, "yunmun")).isSymbolicLink()).toBe(true);
+    expect(existsSync(join(box.claudeRoot, "yunmun"))).toBe(false);
+  } finally {
+    hook.mockRestore();
+    if (existsSync(active)) chmodSync(active, 0o700);
+  }
+});
+
+test("apply refuses a preview built for another receipts directory", () => {
+  const preview = plan(["yunmun"]);
+  const other = join(box.base, "other-state");
+  expect(applySetup(preview, other).rows[0]).toMatchObject({
+    change: "refused", code: "invalid_preview", next: expect.stringContaining("new setup preview"),
+  });
+  expect(existsSync(box.claudeRoot)).toBe(false);
+  expect(existsSync(box.skills)).toBe(false);
+  expect(readdirSync(other)).toEqual([]);
 });
