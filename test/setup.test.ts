@@ -208,7 +208,7 @@ for (let i = 0; i < 6; i++) {
       expect(result.code).toBe(1);
       expect(JSON.parse(result.out).rows[0]).toMatchObject({
         code: "state_root", reason: expect.stringContaining(root),
-        next: expect.stringContaining("outside $AGENTHUB_HOME/skills"),
+        next: expect.stringContaining("point the state link somewhere else"),
       });
       expect(existsSync(box.skills)).toBe(false);
     }
@@ -250,6 +250,51 @@ for (let i = 0; i < 6; i++) {
     expect(readdirSync(original)).toEqual([]);
     expect(readdirSync(active)).toEqual([]);
     expect(existsSync(join(box.skills, "receipts"))).toBe(false);
+  });
+
+  test.each(["active", "receipts", "env"])("preview and apply refuse a host root used by redirected %s", (dir) => {
+    mkdirSync(box.claudeRoot, { recursive: true });
+    mkdirSync(box.skills, { recursive: true });
+    const state = join(box.skills, dir);
+    symlinkSync(box.claudeRoot, state);
+    const expected = {
+      change: "refused", code: "state_root",
+      reason: expect.stringContaining(`${state} (resolves to ${box.claudeRoot})`),
+    };
+    const preview = plan(["yunmun"]);
+    expect(preview.rows[0]).toMatchObject(expected);
+    expect(preview.plans).toHaveLength(0);
+    const result = box.run("setup", "claude", "--skills", "yunmun", "--apply", "--json");
+    expect(result.code).toBe(1);
+    expect(JSON.parse(result.out).rows[0]).toMatchObject(expected);
+    expect(readdirSync(box.claudeRoot)).toEqual([]);
+    expect(readdirSync(box.skills)).toEqual([dir]);
+  });
+
+  test("apply rechecks a redirected active directory and permits unrelated destinations", () => {
+    mkdirSync(box.claudeRoot, { recursive: true });
+    mkdirSync(box.skills, { recursive: true });
+    const active = join(box.skills, "active");
+    const separate = join(box.base, "separate-active");
+    mkdirSync(separate);
+    symlinkSync(separate, active);
+    const preview = plan(["yunmun"]);
+    expect(preview.plans).toHaveLength(1);
+
+    rmSync(active);
+    symlinkSync(box.claudeRoot, active);
+    expect(applySetup(preview, box.skills).rows[0]).toMatchObject({ change: "refused", code: "state_root" });
+    expect(readdirSync(box.claudeRoot)).toEqual([]);
+    expect(readdirSync(box.skills)).toEqual(["active"]);
+
+    rmSync(active);
+    symlinkSync(separate, active);
+    expect(box.run("setup", "claude", "--skills", "yunmun", "--apply").code).toBe(0);
+    expect(lstatSync(join(separate, "yunmun")).isSymbolicLink()).toBe(true);
+    expect(box.run("setup", "claude", "--skills", "yunmun", "--undo").code).toBe(0);
+    expect(readdirSync(box.claudeRoot)).toEqual([]);
+    expect(readdirSync(separate)).toEqual([]);
+    expect(readlinkSync(active)).toBe(separate);
   });
 
   test("a corrupt active.json refuses apply and undo before any link or receipt changes", () => {

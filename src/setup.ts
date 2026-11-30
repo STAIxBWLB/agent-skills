@@ -74,21 +74,28 @@ export function maruRow(host: SkillHostId, given: string, root: string, env: Env
   };
 }
 
-function stateRootRow(host: SkillHostId, given: string, root: string, home: string): SetupRow | undefined {
-  if (root !== home && !root.startsWith(home.endsWith("/") ? home : `${home}/`)) return undefined;
+function stateRoots(home: string) {
+  const { receipts, active, env } = homePaths(home);
+  return [home, receipts, active, env].map((path) => ({ path, real: physical(path) }));
+}
+
+function stateRootRow(host: SkillHostId, given: string, root: string, state: ReturnType<typeof stateRoots>): SetupRow | undefined {
+  const overlap = state.find(({ real }) => root === real || root.startsWith(real.endsWith("/") ? real : `${real}/`));
+  if (!overlap) return undefined;
   return {
     host, name: "*", root, change: "refused", code: "state_root",
-    reason: `${host}'s skill root ${given} resolves to ${root}, within askill's state at ${home}`,
-    next: "Choose a host skill root outside $AGENTHUB_HOME/skills",
+    reason: `${host}'s skill root ${given} resolves to ${root}, which overlaps askill state ${overlap.path} (resolves to ${overlap.real})`,
+    next: "Choose a host skill root outside askill state or point the state link somewhere else",
   };
 }
 
 function hostRoots(hosts: SkillHostId[], env: Env, home: string, root?: string) {
+  const state = stateRoots(home);
   const roots = new Map<SkillHostId, { given: string; real: string }>();
   const refused: SetupRow[] = [];
   const add = (host: SkillHostId, given: string) => {
     const real = physical(given);
-    const blocked = maruRow(host, given, real, env) ?? stateRootRow(host, given, real, home);
+    const blocked = maruRow(host, given, real, env) ?? stateRootRow(host, given, real, state);
     if (blocked) refused.push(blocked);
     else roots.set(host, { given, real });
   };
@@ -123,7 +130,7 @@ export function planSetup(options: SetupOptions): SetupPlan {
   const hosts = selectHosts(options.target);
   const skills = selectSkills(options.catalog, options.skills);
   const receiptDir = homePaths(options.home).receipts;
-  const { roots, refused } = hostRoots(hosts, env, physical(options.home), options.root);
+  const { roots, refused } = hostRoots(hosts, env, options.home, options.root);
   const rows: SetupRow[] = [...refused];
   // Without --skills a failed source would plan nothing and look like success; report each one.
   if (!options.skills) {
@@ -257,7 +264,7 @@ function applyLocked(preview: SetupPlan, home: string): SetupResult {
     for (const { row } of preview.plans) rows.push(refusedRow(row, error));
     return { mode: "apply", rows };
   }
-  const state = physical(home);
+  const state = stateRoots(home);
   const env = preview.userHome === undefined ? process.env : { HOME: preview.userHome };
   const receipts = maruReceipts(home, env);
   for (const { row, plan, skill, givenRoot = row.root } of preview.plans) {
