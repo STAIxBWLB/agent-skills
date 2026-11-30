@@ -87,12 +87,33 @@ describe("askill doctor", () => {
     const check = report.checks.find((c) => c.id === "receipt:claude:yunmun")!;
     expect(check.level).toBe("fail");
     expect(check.message).toContain("invalid-receipt");
-    expect(check.next).toBe(`mv ${join(dir, file)} ${join(dir, file)}.invalid`);
+    expect(check.next).toContain(`Restore ${join(dir, file)}`);
+    expect(check.next).toContain("check the host link by hand");
     expect(check.next).not.toContain("*");
     expect(report.checks.find((c) => c.id === "catalog")?.level).toBe("ok");
     const r = box.run("doctor", "--json");
     expect(r.code).toBe(1);
     expect(JSON.parse(r.out).checks.some((c: { id: string }) => c.id === "env")).toBe(true);
+  });
+
+  test("unreadable receipts and foreign active entries fail doctor with recovery steps", () => {
+    const dir = join(box.skills, "receipts");
+    const receipt = join(dir, `skill-${"a".repeat(64)}.json`);
+    const active = join(box.skills, "active", "yunmun");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(receipt, "{bad");
+    mkdirSync(active, { recursive: true });
+    const result = box.run("doctor", "--json");
+    expect(result.code).toBe(1);
+    const checks = JSON.parse(result.out).checks;
+    expect(checks.find((check: { id: string }) => check.id === `receipt:${receipt}`)).toMatchObject({
+      level: "fail", message: expect.stringContaining(receipt),
+      next: expect.stringContaining("check the host link by hand"),
+    });
+    expect(checks.find((check: { id: string }) => check.id === "active:yunmun")).toMatchObject({
+      level: "fail", message: expect.stringContaining(`active-foreign: ${active}`),
+      next: expect.stringContaining("move it aside"),
+    });
   });
 
   test("a broken active link for a skill gone from the catalog suggests --undo", () => {

@@ -200,14 +200,87 @@ for (let i = 0; i < 6; i++) {
     expect(rows.some((row: { code?: string; name: string }) => row.code === "source_error" && row.name === "source:dev")).toBe(true);
   });
 
-  test("a corrupt active.json is refused on apply and reported by doctor, never read as empty", () => {
+  test("a corrupt active.json refuses apply and undo before any link or receipt changes", () => {
     mkdirSync(box.skills, { recursive: true });
-    writeFileSync(join(box.skills, "active.json"), "{ not json");
+    const ledger = join(box.skills, "active.json");
+    const active = join(box.skills, "active", "yunmun");
+    const target = join(box.claudeRoot, "yunmun");
+    const receipts = join(box.skills, "receipts");
+    const corrupt = "{ not json";
+    writeFileSync(ledger, corrupt);
     const result = applySetup(plan(["yunmun"]), box.skills);
-    expect(result.rows[0]!.code).toBe("invalid_active");
-    const doctor = JSON.parse(box.run("doctor", "--json").out);
-    const check = doctor.checks.find((c: { id: string }) => c.id === "active-ledger");
-    expect(check.next).toContain("active.json.invalid");
+    expect(result.rows[0]).toMatchObject({ change: "refused", code: "invalid_active" });
+    expect(existsSync(target)).toBe(false);
+    expect(existsSync(receipts)).toBe(false);
+    expect(existsSync(active)).toBe(false);
+
+    const doctor = box.run("doctor", "--json");
+    expect(doctor.code).toBe(1);
+    expect(JSON.parse(doctor.out).checks.find((c: { id: string }) => c.id === "active-ledger"))
+      .toMatchObject({ level: "fail", next: expect.stringContaining("active.json.invalid") });
+
+    writeFileSync(ledger, "{}");
+    expect(box.run("setup", "claude", "--skills", "yunmun", "--apply").code).toBe(0);
+    const original = readFileSync(ledger, "utf8");
+    const receipt = join(receipts, readdirSync(receipts)[0]!);
+    const before = readFileSync(receipt, "utf8");
+    writeFileSync(ledger, corrupt);
+    const undo = box.run("setup", "claude", "--skills", "yunmun", "--undo", "--json");
+    expect(undo.code).toBe(1);
+    expect(JSON.parse(undo.err)).toMatchObject({ code: "invalid_active" });
+    expect(readFileSync(ledger, "utf8")).toBe(corrupt);
+    expect(readFileSync(receipt, "utf8")).toBe(before);
+    expect(lstatSync(target).isSymbolicLink()).toBe(true);
+    expect(lstatSync(active).isSymbolicLink()).toBe(true);
+
+    writeFileSync(ledger, original);
+    expect(box.run("setup", "claude", "--skills", "yunmun", "--undo").code).toBe(0);
+    for (const file of [target, active, receipt]) expect(lstatSync(file, { throwIfNoEntry: false })).toBeUndefined();
+  });
+
+  test("undo reports unreadable receipts outside its selection and still undoes valid ones", () => {
+    const dir = join(box.skills, "receipts");
+    const created = new Set<string>();
+    for (const [index, name] of ["yunmun", "gaejosik"].entries()) {
+      expect(box.run("setup", "codex", "--skills", name, "--apply").code).toBe(0);
+      const file = readdirSync(dir).find((entry) => !created.has(entry))!;
+      created.add(file);
+      writeFileSync(join(dir, file), index === 0 ? "{bad" : "{}");
+    }
+    const before = readdirSync(dir).map((file) => [file, readFileSync(join(dir, file), "utf8")] as const);
+    expect(box.run("setup", "claude", "--skills", "yunmun", "--apply").code).toBe(0);
+    const result = box.run("setup", "claude", "--skills", "yunmun", "--undo", "--json");
+    expect(result.code).toBe(1);
+    const rows = JSON.parse(result.out).rows;
+    expect(rows).toHaveLength(3);
+    for (const [file, bytes] of before) {
+      expect(rows.find((row: { root: string }) => row.root === join(dir, file))).toMatchObject({
+        change: "refused", code: "invalid-receipt",
+        reason: expect.stringContaining(join(dir, file)),
+        next: expect.stringContaining("check the host link by hand"),
+      });
+      expect(readFileSync(join(dir, file), "utf8")).toBe(bytes);
+    }
+    expect(rows).toContainEqual(expect.objectContaining({ host: "claude", name: "yunmun", change: "removed" }));
+    expect(existsSync(join(box.claudeRoot, "yunmun"))).toBe(false);
+    expect(existsSync(join(box.home, ".codex", "skills", "yunmun"))).toBe(true);
+    expect(existsSync(join(box.skills, "active", "yunmun"))).toBe(true);
+  });
+
+  test("a foreign active link refuses that skill while other skills apply across hosts", () => {
+    const active = join(box.skills, "active");
+    mkdirSync(active, { recursive: true });
+    symlinkSync(box.base, join(active, "yunmun"));
+    const result = box.run("setup", "all", "--skills", "yunmun,gaejosik", "--apply", "--json");
+    expect(result.code).toBe(1);
+    const rows = JSON.parse(result.out).rows;
+    expect(rows.find((row: { host: string; name: string }) => row.host === "claude" && row.name === "yunmun"))
+      .toMatchObject({ change: "refused", code: "active-foreign", next: expect.stringContaining("move it aside") });
+    const applied = rows.filter((row: { name: string; change: string }) => row.name === "gaejosik" && row.change === "add");
+    expect(applied.length).toBeGreaterThan(1);
+    expect(existsSync(join(box.claudeRoot, "yunmun"))).toBe(false);
+    expect(readdirSync(join(box.skills, "receipts"))).toHaveLength(applied.length);
+    expect(readlinkSync(join(active, "yunmun"))).toBe(box.base);
   });
 
   test("retarget never removes a prior link recorded inside ~/.maru", () => {
@@ -255,8 +328,10 @@ for (let i = 0; i < 6; i++) {
     const dir = join(box.skills, "receipts");
     const file = join(dir, readdirSync(dir).find((name) => name.endsWith(".json"))!);
     const receipt = JSON.parse(readFileSync(file, "utf8"));
-    // A path-only fixture exercises askill's guard without a recoverable agent-hosts journal.
-    receipt.pending = { previous: { targetPath: join(maru, "yunmun") } };
+    receipt.pending = {
+      temporary: { ...receipt.installed, targetPath: join(box.claudeRoot, ".agent-hosts-skill-00000000-0000-0000-0000-000000000000.tmp") },
+      previous: { ...receipt.installed, targetPath: join(maru, "yunmun") },
+    };
     const receiptBytes = JSON.stringify(receipt);
     writeFileSync(file, receiptBytes);
 

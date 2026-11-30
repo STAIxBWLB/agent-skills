@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { classifySkillTarget, EntryRefusal, resolveSkillRoots, type SkillHostId } from "@staix/agent-hosts";
 import { checkEnv } from "./env.ts";
 import { AskillError, homePaths, physical, shellQuote, userHome, type Env } from "./home.ts";
-import { activeLedger, maruRow, readActive, readReceipts, skillHosts } from "./setup.ts";
+import { activeForeign, activeLedger, maruRow, readActive, receiptRecovery, scanReceipts, skillHosts } from "./setup.ts";
 import { activeCatalog, sourceDirty } from "./sources.ts";
 
 export type CheckLevel = "ok" | "warn" | "fail";
@@ -70,8 +70,19 @@ export function runDoctor(options: DoctorOptions): DoctorReport {
   }
 
   const known = new Set(catalog?.skills.map((skill) => skill.name) ?? []);
+  let ledger: ReturnType<typeof activeLedger> | undefined;
+  try {
+    ledger = activeLedger(home);
+  } catch (error) {
+    add({ id: "active-ledger", level: "fail", message: (error as Error).message, next: (error as AskillError).next });
+  }
   try {
     for (const link of readActive(home)) {
+      const foreign = ledger && activeForeign(home, link.name, ledger);
+      if (foreign) {
+        add({ id: `active:${link.name}`, level: "fail", message: `${foreign.code}: ${foreign.message}`, next: foreign.next });
+        continue;
+      }
       if (!link.broken) continue;
       // A skill still in the catalog can be relinked; one that is gone is unlinked instead.
       const next = known.has(link.name)
@@ -85,9 +96,13 @@ export function runDoctor(options: DoctorOptions): DoctorReport {
 
   // Each receipt and each host root is checked on its own, so one refusal never hides the other checks.
   const receiptDir = homePaths(home).receipts;
-  let receipts: ReturnType<typeof readReceipts> = [];
+  let receipts: ReturnType<typeof scanReceipts>["entries"] = [];
   try {
-    receipts = readReceipts(home);
+    const inspection = scanReceipts(home);
+    receipts = inspection.entries;
+    for (const [file, cause] of inspection.failures) {
+      add({ id: `receipt:${file}`, level: "fail", message: `invalid-receipt: ${file} cannot be used: ${cause}`, next: receiptRecovery(file) });
+    }
   } catch (error) {
     add({ id: "receipts", level: "fail", message: `${receiptDir} cannot be read: ${(error as Error).message}` });
   }
@@ -100,8 +115,8 @@ export function runDoctor(options: DoctorOptions): DoctorReport {
     } catch (error) {
       const code = error instanceof EntryRefusal ? error.code : "io_error";
       const reason = error instanceof EntryRefusal ? error.reason : (error as Error).message;
-      const next = code === "invalid-receipt"
-        ? `mv ${shellQuote(receipt.file)} ${shellQuote(`${receipt.file}.invalid`)}`
+      const next = error instanceof EntryRefusal && error.file === receipt.file
+        ? receiptRecovery(receipt.file)
         : undo;
       add({ id, level: "fail", message: `${code}: ${reason}`, next });
       continue;
@@ -112,15 +127,6 @@ export function runDoctor(options: DoctorOptions): DoctorReport {
       add({ id, level: "fail", message: `${receipt.targetPath} is a dangling link`, next: known.has(receipt.name) ? `askill setup ${receipt.host} --skills ${shellQuote(receipt.name)} --apply` : undo });
     }
   }
-  if (existsSync(receiptDir)) {
-    try {
-      const bad = readdirSync(receiptDir).filter((file) => /^skill-.*\.json$/.test(file)).length - receipts.length;
-      if (bad > 0) add({ id: "receipts", level: "warn", message: `${bad} receipt file(s) in ${receiptDir} could not be read; inspect them before undo` });
-    } catch (error) {
-      add({ id: "receipts", level: "fail", message: `${receiptDir} cannot be read: ${(error as Error).message}` });
-    }
-  }
-
   // Sibling tools own their skill directories through a marker; report them so nobody deletes them.
   const markers: string[] = [];
   let roots: ReturnType<typeof resolveSkillRoots> = { roots: {}, redirects: [], refusals: [] };
@@ -164,11 +170,6 @@ export function runDoctor(options: DoctorOptions): DoctorReport {
       if (maru) add({ id: `root:${host}`, level: "warn", message: `maru_root: ${maru.reason}`, next: maru.next });
       else add({ id: `root:${host}`, level: "warn", message: `${skillRoot} is reached through a link (${refused}); askill links skills only at the physical path`, next: `askill setup ${host} --root ${shellQuote(real)}` });
     }
-  }
-  try {
-    activeLedger(home);
-  } catch (error) {
-    add({ id: "active-ledger", level: "warn", message: (error as Error).message, next: (error as AskillError).next });
   }
   if (markers.length) add({ id: "markers", level: "ok", message: `tool-owned skills left untouched: ${markers.join(", ")}` });
 

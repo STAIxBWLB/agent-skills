@@ -1,5 +1,6 @@
+import { createHash } from "node:crypto";
 import { existsSync, lstatSync, readdirSync, readFileSync, readlinkSync, rmSync } from "node:fs";
-import { isAbsolute, join, resolve } from "node:path";
+import { basename, isAbsolute, join, resolve } from "node:path";
 import {
   applySkillEntry, classifySkillTarget, EntryRefusal, planSkillEntry, resolveSkillRoots, SKILL_HOSTS, undoSkillEntry,
   type SkillEntryPlan, type SkillHostId,
@@ -155,6 +156,7 @@ export interface SetupResult {
 export function rowNext(row: Pick<SetupRow, "host" | "name" | "code">): string | undefined {
   const again = `askill setup ${row.host} --skills ${shellQuote(row.name)}`;
   switch (row.code) {
+    case "invalid-receipt": return "Restore the receipt from a backup. If it cannot be restored, check the host link by hand before moving the receipt aside";
     case "duplicate_source": return "askill list";
     case "skill-tool-marker": return undefined; // owned by its tool; nothing for askill to do
     case "changed-since-preview":
@@ -184,11 +186,11 @@ function refusedRow(row: SetupRow, error: unknown): SetupRow {
 /** The ledger, `{}` when absent. A corrupt ledger is refused rather than read as empty. */
 export function activeLedger(home: string): Record<string, string> {
   const file = join(home, "active.json");
-  if (!existsSync(file)) return {};
   let value: unknown;
   try {
     value = JSON.parse(readFileSync(file, "utf8"));
   } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT" && !lstatSync(file, { throwIfNoEntry: false })) return {};
     throw new AskillError("invalid_active", `${file} cannot be read: ${(error as Error).message}`, `mv ${shellQuote(file)} ${shellQuote(`${file}.invalid`)}`);
   }
   if (!value || typeof value !== "object" || Array.isArray(value) || !Object.values(value).every((v) => typeof v === "string")) {
@@ -202,16 +204,22 @@ function ownedActive(home: string, name: string, ledger: Record<string, string>)
   let stat;
   try {
     stat = lstatSync(path);
-  } catch {
-    return "absent";
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return "absent";
+    throw error;
   }
   return stat.isSymbolicLink() && ledger[name] !== undefined && readlinkSync(path) === ledger[name];
 }
 
-/** Caller must hold the setup lock (`withSetupLock`). */
-function updateActive(home: string, change: (ledger: Record<string, string>) => void): void {
-  const ledger = activeLedger(home);
-  change(ledger);
+export function activeForeign(home: string, name: string, ledger: Record<string, string>): AskillError | undefined {
+  if (ownedActive(home, name, ledger) !== false) return undefined;
+  const file = join(homePaths(home).active, name);
+  return new AskillError("active-foreign", `${file} is not a link askill made; left as is`,
+    `Inspect ${shellQuote(file)} and move it aside if askill should manage this skill, then retry`);
+}
+
+/** Caller must hold the setup lock. */
+function writeActiveLedger(home: string, ledger: Record<string, string>): void {
   writeAtomic(join(home, "active.json"), JSON.stringify(ledger, null, 2) + "\n");
 }
 
@@ -231,8 +239,16 @@ export function applySetup(preview: SetupPlan, home: string): SetupResult {
 }
 
 function applyLocked(preview: SetupPlan, home: string): SetupResult {
-  ensureHome(homePaths(home).receipts);
   const rows = preview.rows.filter((row) => row.change === "refused");
+  let ledger;
+  try {
+    ledger = activeLedger(home);
+  } catch (error) {
+    for (const { row } of preview.plans) rows.push(refusedRow(row, error));
+    if (!rows.length) throw error;
+    return { mode: "apply", rows };
+  }
+  ensureHome(homePaths(home).receipts);
   const env = preview.userHome === undefined ? process.env : { HOME: preview.userHome };
   const receipts = maruReceipts(home, env);
   for (const { row, plan, skill } of preview.plans) {
@@ -242,19 +258,13 @@ function applyLocked(preview: SetupPlan, home: string): SetupResult {
       continue;
     }
     try {
+      const foreign = activeForeign(home, skill.name, ledger);
+      if (foreign) throw foreign;
       const result = applySkillEntry(plan);
-      const done: SetupRow = { ...row, change: result.change };
-      updateActive(home, (ledger) => {
-        const owned = ownedActive(home, skill.name, ledger);
-        if (owned === false) {
-          done.code = "active-foreign";
-          done.reason = `${join(homePaths(home).active, skill.name)} is not a link askill made; left as is. Move it aside to let askill manage it`;
-          return;
-        }
-        swapSymlink(join(homePaths(home).active, skill.name), skill.dir);
-        ledger[skill.name] = skill.dir;
-      });
-      rows.push(done);
+      swapSymlink(join(homePaths(home).active, skill.name), skill.dir);
+      ledger[skill.name] = skill.dir;
+      writeActiveLedger(home, ledger);
+      rows.push({ ...row, change: result.change });
     } catch (error) {
       rows.push(refusedRow(row, error));
     }
@@ -271,30 +281,71 @@ interface ReceiptEntry {
   file: string;
 }
 
-/** Skill receipts recorded under `receipts/`, for the given hosts. */
-export function readReceipts(home: string, hosts: SkillHostId[] = skillHosts()): ReceiptEntry[] {
+const receiptFilename = (host: SkillHostId, name: string): string =>
+  `skill-${createHash("sha256").update(JSON.stringify([host, name])).digest("hex")}.json`;
+
+export function receiptRecovery(file: string): string {
+  return `Restore ${shellQuote(file)} from a backup. If it cannot be restored, check the host link by hand before moving the receipt aside`;
+}
+
+/** Discover receipt identities and keep file-level errors separate from trusted entries. */
+export function scanReceipts(home: string): { entries: ReceiptEntry[]; failures: Map<string, string> } {
   const dir = homePaths(home).receipts;
-  if (!existsSync(dir)) return [];
   const entries: ReceiptEntry[] = [];
-  for (const file of readdirSync(dir).sort()) {
-    if (!/^skill-[a-f0-9]{64}\.json$/.test(file)) continue;
+  const failures = new Map<string, string>();
+  if (!existsSync(dir)) return { entries, failures };
+  for (const filename of readdirSync(dir).sort()) {
+    if (!/^skill-[a-f0-9]{64}\.json$/.test(filename)) continue;
+    const file = join(dir, filename);
     try {
-      const value = JSON.parse(readFileSync(join(dir, file), "utf8"));
-      if (hosts.includes(value.host) && typeof value.name === "string" && typeof value.installed?.targetPath === "string") {
-        const previous = value.pending?.previous?.targetPath;
-        entries.push({
-          host: value.host,
-          name: value.name,
-          targetPath: value.installed.targetPath,
-          previousPath: typeof previous === "string" ? previous : undefined,
-          file: join(dir, file),
-        });
+      if (!lstatSync(file).isFile()) throw new Error("expected a regular receipt file");
+      const value = JSON.parse(readFileSync(file, "utf8"));
+      const target = value?.installed?.targetPath;
+      if (!skillHosts().includes(value?.host) || typeof value.name !== "string"
+        || !/^(?:[A-Za-z0-9][A-Za-z0-9._-]{0,127}|\.system)$/.test(value.name)
+        || typeof target !== "string" || !isAbsolute(target) || resolve(target) !== target
+        || basename(target) !== value.name || receiptFilename(value.host, value.name) !== filename) {
+        throw new Error("invalid receipt shape or identity");
       }
-    } catch {
-      // A malformed receipt is reported by doctor; undo leaves it alone.
+      const previous = value.pending?.previous?.targetPath;
+      entries.push({
+        host: value.host,
+        name: value.name,
+        targetPath: target,
+        previousPath: typeof previous === "string" ? previous : undefined,
+        file,
+      });
+    } catch (error) {
+      failures.set(file, (error as Error).message);
     }
   }
-  return entries;
+  return { entries, failures };
+}
+
+function inspectReceipts(home: string): ReturnType<typeof scanReceipts> {
+  const { entries, failures } = scanReceipts(home);
+  const receiptDir = homePaths(home).receipts;
+  return {
+    entries: entries.filter((receipt) => {
+      try {
+        classifySkillTarget({ targetPath: receipt.targetPath, host: receipt.host, receiptDir });
+      } catch (error) {
+        if ((error instanceof EntryRefusal && error.file === receipt.file)
+          || (error as NodeJS.ErrnoException).path === receipt.file) {
+          failures.set(receipt.file, (error as Error).message);
+          return false;
+        }
+        // Target inspection can fail independently of the receipt. The caller reports that per host.
+      }
+      return true;
+    }),
+    failures,
+  };
+}
+
+/** Skill receipts recorded under `receipts/`, for the given hosts. */
+export function readReceipts(home: string, hosts: SkillHostId[] = skillHosts()): ReceiptEntry[] {
+  return scanReceipts(home).entries.filter((receipt) => hosts.includes(receipt.host));
 }
 
 const receiptKey = ({ host, name }: Pick<ReceiptEntry, "host" | "name">): string => `${host}\0${name}`;
@@ -347,9 +398,16 @@ export function undoSetup(options: Omit<SetupOptions, "catalog" | "retarget">): 
 function undoLocked(options: Omit<SetupOptions, "catalog" | "retarget">, hosts: SkillHostId[], root: string | undefined): SetupResult {
   const receiptDir = homePaths(options.home).receipts;
   const env = options.env ?? process.env;
-  const rows: SetupRow[] = [];
-  const undone = new Set<string>();
-  for (const receipt of readReceipts(options.home, hosts)) {
+  const ledger = activeLedger(options.home);
+  const { entries, failures } = inspectReceipts(options.home);
+  const rows: SetupRow[] = [...failures].map(([file, cause]) => ({
+    host: hosts[0]!, name: "*", root: file, change: "refused", code: "invalid-receipt",
+    reason: `${file} cannot be used: ${cause}`, next: receiptRecovery(file),
+  }));
+  const undone = new Set<ReceiptEntry>();
+  const owned = new Set<string>();
+  for (const receipt of entries) {
+    if (!hosts.includes(receipt.host)) continue;
     if (options.skills && !options.skills.includes(receipt.name)) continue;
     const recorded = resolve(receipt.targetPath, "..");
     if (root !== undefined && root !== recorded) continue;
@@ -360,23 +418,24 @@ function undoLocked(options: Omit<SetupOptions, "catalog" | "retarget">, hosts: 
       continue;
     }
     try {
+      if (ownedActive(options.home, receipt.name, ledger) === true) owned.add(receipt.name);
       const result = undoSkillEntry({ host: receipt.host, root: recorded, name: receipt.name, receiptDir });
       rows.push({ ...row, change: result.change, code: result.code });
-      undone.add(receipt.name);
+      undone.add(receipt);
     } catch (error) {
       rows.push(refusedRow(row, error));
     }
   }
-  // Only names undone in this run, with no receipt left on any host, lose their active link.
-  const remaining = new Set(readReceipts(options.home).map((receipt) => receipt.name));
-  const drop = [...undone].filter((name) => !remaining.has(name));
+  // Preserve active links while a valid or unreadable receipt may still track the skill.
+  const remaining = new Set(entries.filter((receipt) => !undone.has(receipt)).map((receipt) => receipt.name));
+  const drop = [...new Set([...undone].map((receipt) => receipt.name))].filter((name) =>
+    !remaining.has(name) && !skillHosts().some((host) => failures.has(join(receiptDir, receiptFilename(host, name)))));
   if (drop.length) {
-    updateActive(options.home, (ledger) => {
-      for (const name of drop) {
-        if (ownedActive(options.home, name, ledger) === true) rmSync(join(homePaths(options.home).active, name));
-        delete ledger[name];
-      }
-    });
+    for (const name of drop) {
+      if (owned.has(name) && ownedActive(options.home, name, ledger) === true) rmSync(join(homePaths(options.home).active, name));
+      delete ledger[name];
+    }
+    writeActiveLedger(options.home, ledger);
   }
   return { mode: "undo", rows };
 }
