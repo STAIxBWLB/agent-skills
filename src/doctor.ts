@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { classifySkillTarget, EntryRefusal, resolveSkillRoots, type SkillHostId } from "@staix/agent-hosts";
 import { checkEnv } from "./env.ts";
 import { AskillError, homePaths, physical, shellQuote, userHome, type Env } from "./home.ts";
-import { activeForeign, activeLedger, maruRow, readActive, receiptFilename, receiptRecovery, scanReceipts, skillHosts } from "./setup.ts";
+import { activeForeign, activeLedger, maruRow, readActive, receiptFilename, receiptRecovery, scanReceipts, setupCommand, skillHosts } from "./setup.ts";
 import { activeCatalog, sourceDirty } from "./sources.ts";
 
 export type CheckLevel = "ok" | "warn" | "fail";
@@ -76,6 +76,20 @@ export function runDoctor(options: DoctorOptions): DoctorReport {
   } catch (error) {
     add({ id: "active-ledger", level: "fail", message: (error as Error).message, next: (error as AskillError).next });
   }
+  // Each receipt and each host root is checked on its own, so one refusal never hides the other checks.
+  const receiptDir = homePaths(home).receipts;
+  let inspection: ReturnType<typeof scanReceipts> | undefined;
+  try {
+    inspection = scanReceipts(home);
+    for (const [file, cause] of inspection.failures) {
+      add({ id: `receipt:${file}`, level: "fail", message: `invalid-receipt: ${file} cannot be used: ${cause}`, next: receiptRecovery(file) });
+    }
+  } catch (error) {
+    add({ id: "receipts", level: "fail", message: `${receiptDir} cannot be read: ${(error as Error).message}`, next: "Restore read access to the receipts directory, then run askill doctor" });
+  }
+  const repair = (receipt: NonNullable<typeof inspection>["entries"][number], mode: "apply" | "undo") =>
+    `${setupCommand({ ...receipt, root: join(receipt.targetPath, "..") })} --${mode}`;
+
   let active: ReturnType<typeof readActive> | undefined;
   const owned = new Set<string>();
   try {
@@ -87,39 +101,25 @@ export function runDoctor(options: DoctorOptions): DoctorReport {
         continue;
       }
       if (ledger) owned.add(link.name);
-      if (!link.broken) continue;
-      // A skill still in the catalog can be relinked; one that is gone is unlinked instead.
-      const next = known.has(link.name)
-        ? `askill setup all --skills ${shellQuote(link.name)} --apply`
-        : `askill setup all --skills ${shellQuote(link.name)} --undo`;
-      add({ id: `active:${link.name}`, level: "fail", message: `active/${link.name} points at missing ${link.target}`, next });
     }
   } catch (error) {
     add({ id: "active", level: "fail", message: `${homePaths(home).active} cannot be read: ${(error as Error).message}`, next: "askill doctor" });
   }
 
-  // Each receipt and each host root is checked on its own, so one refusal never hides the other checks.
-  const receiptDir = homePaths(home).receipts;
-  let inspection: ReturnType<typeof scanReceipts> | undefined;
   const names = new Set(active?.map((link) => link.name));
-  try {
-    inspection = scanReceipts(home);
-    for (const [file, cause] of inspection.failures) {
-      add({ id: `receipt:${file}`, level: "fail", message: `invalid-receipt: ${file} cannot be used: ${cause}`, next: receiptRecovery(file) });
-    }
-  } catch (error) {
-    add({ id: "receipts", level: "fail", message: `${receiptDir} cannot be read: ${(error as Error).message}`, next: "Restore read access to the receipts directory, then run askill doctor" });
-  }
   const receiptNames = new Set(inspection?.entries.map((receipt) => receipt.name));
+  const unreadableReceipt = (name: string) =>
+    skillHosts().some((host) => inspection?.failures.has(join(receiptDir, receiptFilename(host, name))));
   for (const name of owned) {
-    if (!inspection || receiptNames.has(name)
-      || skillHosts().some((host) => inspection.failures.has(join(receiptDir, receiptFilename(host, name))))) continue;
+    if (!inspection || receiptNames.has(name) || unreadableReceipt(name)) continue;
     add({ id: `active-orphan:${name}`, level: "fail", message: `active/${name} is owned by askill and has no host receipt`,
       next: `askill setup all --skills ${shellQuote(name)} --undo` });
   }
+  const repairs = new Map<string, Array<{ host: SkillHostId; target: string; next: string }>>();
   for (const receipt of inspection?.entries ?? []) {
     const id = `receipt:${receipt.host}:${receipt.name}`;
-    const undo = `askill setup ${receipt.host} --skills ${shellQuote(receipt.name)} --undo`;
+    const undo = repair(receipt, "undo");
+    const relink = known.has(receipt.name) ? repair(receipt, "apply") : undo;
     let kind: string;
     try {
       kind = classifySkillTarget({ targetPath: receipt.targetPath, host: receipt.host, receiptDir }).kind;
@@ -132,17 +132,38 @@ export function runDoctor(options: DoctorOptions): DoctorReport {
       add({ id, level: "fail", message: `${code}: ${reason}`, next });
       continue;
     }
+    const next = kind === "absent" || kind === "owned-symlink"
+      ? relink
+      : `Inspect ${shellQuote(receipt.targetPath)} and move the foreign entry only if safe. Then run: ${relink}`;
+    if (known.has(receipt.name)) {
+      const hints = repairs.get(receipt.name) ?? [];
+      hints.push({ host: receipt.host, target: receipt.targetPath, next });
+      repairs.set(receipt.name, hints);
+    }
     if (active && !names.has(receipt.name)) {
       add({ id: `active-missing:${receipt.host}:${receipt.name}`, level: "fail",
-        message: `${receipt.file} records a host installation with no active/${receipt.name}`,
-        next: known.has(receipt.name)
-          ? `askill setup ${receipt.host} --skills ${shellQuote(receipt.name)} --root ${shellQuote(join(receipt.targetPath, ".."))} --apply`
-          : undo });
+        message: `${receipt.file} records a host installation with no active/${receipt.name}`, next });
     }
     if (kind !== "owned-symlink") {
-      add({ id, level: "warn", message: `${receipt.targetPath} is ${kind}, not the link askill recorded`, next: `askill setup ${receipt.host} --skills ${shellQuote(receipt.name)}` });
+      add({ id, level: "warn", message: `${receipt.targetPath} is ${kind}, not the link askill recorded`, next });
     } else if (!existsSync(receipt.targetPath)) {
-      add({ id, level: "fail", message: `${receipt.targetPath} is a dangling link`, next: known.has(receipt.name) ? `askill setup ${receipt.host} --skills ${shellQuote(receipt.name)} --apply` : undo });
+      add({ id, level: "fail", message: `${receipt.targetPath} is a dangling link`, next });
+    }
+  }
+  for (const link of active ?? []) {
+    if (!link.broken || (ledger && !owned.has(link.name))) continue;
+    const hints = repairs.get(link.name) ?? [];
+    const id = `active:${link.name}`;
+    const message = `active/${link.name} points at missing ${link.target}`;
+    if (!hints.length) {
+      const next = !ledger || !inspection || unreadableReceipt(link.name) || (known.has(link.name) && receiptNames.has(link.name))
+        ? "Repair the state files reported above, then run askill doctor"
+        : `askill setup all --skills ${shellQuote(link.name)} --undo`;
+      add({ id, level: "fail", message, next });
+    }
+    for (const [index, hint] of hints.entries()) {
+      add({ id: index ? `${id}:${hint.host}` : id, level: "fail",
+        message: `${message}; recorded for ${hint.host} at ${hint.target}`, next: hint.next });
     }
   }
   // Sibling tools own their skill directories through a marker; report them so nobody deletes them.
@@ -164,7 +185,7 @@ export function runDoctor(options: DoctorOptions): DoctorReport {
       if (!existsSync(skillRoot)) continue;
       entries = readdirSync(skillRoot);
     } catch (error) {
-      add({ id: `root:${host}`, level: "warn", message: `${skillRoot} cannot be read: ${(error as Error).message}`, next: `askill setup ${host}` });
+      add({ id: `root:${host}`, level: "warn", message: `${skillRoot} cannot be read: ${(error as Error).message}`, next: `Restore read access to ${shellQuote(skillRoot)}, then run askill doctor` });
       continue;
     }
     let refused: string | undefined;
@@ -186,14 +207,15 @@ export function runDoctor(options: DoctorOptions): DoctorReport {
       const real = physical(skillRoot);
       const maru = maruRow(host, skillRoot, real, env);
       if (maru) add({ id: `root:${host}`, level: "warn", message: `maru_root: ${maru.reason}`, next: maru.next });
-      else add({ id: `root:${host}`, level: "warn", message: `${skillRoot} is reached through a link (${refused}); askill links skills only at the physical path`, next: `askill setup ${host} --root ${shellQuote(real)}` });
+      else add({ id: `root:${host}`, level: "warn", message: `${skillRoot} is reached through a link (${refused}); askill links skills only at the physical path`, next: `Point ${host}'s skill root at ${shellQuote(real)}, then run askill doctor` });
     }
   }
   if (markers.length) add({ id: "markers", level: "ok", message: `tool-owned skills left untouched: ${markers.join(", ")}` });
 
   try {
     for (const source of sourceDirty(home)) {
-      if (source.dirty) add({ id: `dirty:${source.id}`, level: "warn", message: `source "${source.id}" has ${source.changes.length} uncommitted change(s) in ${source.path}`, next: `askill source dirty --json` });
+      if (source.error) add({ id: `dirty:${source.id}`, level: "warn", message: `source "${source.id}" at ${source.path}: ${source.error}`, next: "askill source dirty --json" });
+      else if (source.dirty) add({ id: `dirty:${source.id}`, level: "warn", message: `source "${source.id}" has ${source.changes.length} uncommitted change(s) in ${source.path}`, next: `askill source dirty --json` });
     }
   } catch (error) {
     add({ id: "sources", level: "fail", message: (error as Error).message });

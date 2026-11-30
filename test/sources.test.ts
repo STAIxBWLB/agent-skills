@@ -237,3 +237,51 @@ test.each(["add", "remove"] as const)("source %s refuses a home relinked into Ma
   expect(run).toThrow(expect.objectContaining({ code: "maru_root", next: expect.any(String) }));
   expect(treeSnapshot(maru)).toEqual(before);
 });
+
+test("source dirty distinguishes unreadable Git status from non-repositories and clean checkouts", () => {
+  box.env.GIT_CEILING_DIRECTORIES = box.base;
+  const git = (path: string, ...args: string[]) => {
+    const result = Bun.spawnSync(["git", "-C", path, ...args], { env: { PATH: process.env.PATH ?? "", ...box.env } });
+    expect(result.exitCode).toBe(0);
+  };
+  for (const id of ["plain", "clean", "dirty", "bad-index", "bad-config"]) {
+    const dir = join(box.base, id);
+    writeSkill(dir, id);
+    expect(box.run("source", "add", id, dir, "--apply").code).toBe(0);
+    if (id === "plain") continue;
+    git(dir, "init", "-q");
+    git(dir, "add", ".");
+    git(dir, "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+      "-c", "core.hooksPath=/dev/null", "commit", "--no-gpg-sign", "-qm", "fixture");
+    if (id === "dirty") writeFileSync(join(dir, "edit.txt"), "uncommitted");
+  }
+  expect(box.run("source", "dirty").code).toBe(0);
+  writeFileSync(join(box.base, "bad-index", ".git", "index"), "bad");
+  writeFileSync(join(box.base, "bad-config", ".git", "config"), "[invalid");
+  const plain = box.run("source", "dirty");
+  expect(plain.code).toBe(1);
+  expect(plain.out).toContain("plain: not a git checkout");
+  expect(plain.out).toContain("clean: clean");
+  expect(plain.out).toContain("dirty: 1 uncommitted change(s)");
+  expect(plain.out).toContain("bad-index: git status");
+  expect(plain.out).toContain("bad-config: git rev-parse");
+  expect(plain.out).toContain("run askill source dirty");
+
+  const json = box.run("source", "dirty", "--json");
+  expect(json.code).toBe(1);
+  const reports = new Map((JSON.parse(json.out) as ReturnType<typeof sourceDirty>).map((report) => [report.id, report]));
+  expect(reports.get("plain")).toMatchObject({ git: false, dirty: false, changes: [] });
+  expect(reports.get("clean")).toMatchObject({ git: true, dirty: false, changes: [] });
+  expect(reports.get("dirty")).toMatchObject({ git: true, dirty: true, changes: ["?? edit.txt"] });
+  const checked = JSON.parse(box.run("doctor", "--json").out);
+  for (const [id, match] of [["bad-index", /git status .*index file/i], ["bad-config", /git rev-parse .*config/i]] as const) {
+    const report = reports.get(id)!;
+    const error = report.error!;
+    expect(error).toMatch(match);
+    expect(report).toMatchObject({ git: true, dirty: false, changes: [] });
+    const warning = checked.checks.find((check: { id: string }) => check.id === `dirty:${id}`);
+    expect(warning).toMatchObject({ level: "warn", next: "askill source dirty --json" });
+    expect(warning.message).toContain(error);
+    expect(warning.message).toContain(join(box.base, id));
+  }
+});

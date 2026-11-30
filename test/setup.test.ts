@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import { activeCatalog, addSource, applySetup, planSetup, undoSetup } from "../src/index.ts";
+import { activeCatalog, addSource, applySetup, AskillError, planSetup, undoSetup } from "../src/index.ts";
+import { EntryRefusal } from "@staix/agent-hosts";
 import { setupWrites } from "../src/setup.ts";
-import { repoRoot, sandbox, treeSnapshot, writeSkill, type Sandbox } from "./helpers.ts";
+import { bin, repoRoot, sandbox, treeSnapshot, writeSkill, type Sandbox } from "./helpers.ts";
 
 let box: Sandbox;
 beforeEach(() => { box = sandbox(); });
@@ -11,6 +12,10 @@ afterEach(() => box.cleanup());
 
 const plan = (skills?: string[], target = "claude") =>
   planSetup({ target, catalog: activeCatalog(repoRoot, box.skills), home: box.skills, env: box.env, skills });
+
+const runHint = (next: string) => Bun.spawnSync(["sh", "-c", 'askill() { bun "$ASKILL_BIN" "$@"; }; ' + next], {
+  env: { PATH: process.env.PATH ?? "", ...box.env, ASKILL_BIN: bin },
+});
 
 describe("askill setup", () => {
   test("preview writes nothing", () => {
@@ -130,12 +135,42 @@ describe("askill setup", () => {
     expect(lstatSync(join(box.claudeRoot, "yunmun")).isSymbolicLink()).toBe(true);
   });
 
-  test("refused rows carry a next step when askill knows one", () => {
-    applySetup(plan(["yunmun"]), box.skills);
-    const moved = join(box.base, "moved"); mkdirSync(moved);
-    const r = planSetup({ target: "claude", catalog: activeCatalog(repoRoot, box.skills), home: box.skills, env: box.env, skills: ["yunmun"], root: moved });
-    expect(r.rows[0]!.code).toBe("profile-root-changed");
-    expect(r.rows[0]!.next).toBe("askill setup claude --skills yunmun --retarget");
+  test.each([true, false])("retarget hint applies to the requested root (explicit root: %s)", (explicit) => {
+    const original = join(box.base, "custom A");
+    const destination = explicit ? join(box.base, "custom B's skills") : box.claudeRoot;
+    const rootArgs = explicit ? ["--root", destination] : [];
+    expect(box.run("setup", "claude", "--root", original, "--skills", "yunmun", "--apply").code).toBe(0);
+    const refused = box.run("setup", "claude", ...rootArgs, "--skills", "yunmun", "--apply", "--json");
+    expect(refused.code).toBe(1);
+    const [row] = JSON.parse(refused.out).rows;
+    expect(row.code).toBe("profile-root-changed");
+    expect(row.next).toContain("--retarget --apply");
+    expect(runHint(row.next).exitCode).toBe(0);
+    expect(existsSync(join(original, "yunmun"))).toBe(false);
+    expect(existsSync(join(destination, "yunmun"))).toBe(true);
+    expect(existsSync(join(box.claudeRoot, "yunmun"))).toBe(!explicit);
+  });
+
+  test.each(["lock_held", "lock-held", "changed-since-preview"] as const)("%s retry applies only to its custom root", (code) => {
+    const root = join(box.base, "retry root");
+    const preview = planSetup({
+      target: "claude", root, home: box.skills, env: box.env,
+      catalog: activeCatalog(repoRoot, box.skills), skills: ["yunmun"],
+    });
+    const apply = spyOn(setupWrites, "applySkillEntry").mockImplementationOnce(() => {
+      if (code === "lock_held") throw new AskillError(code, "transient failure");
+      throw new EntryRefusal(code, "transient failure");
+    });
+    try {
+      const [row] = applySetup(preview, box.skills).rows;
+      expect(row?.code).toBe(code);
+      expect(row?.next).toBe(`askill setup claude --skills yunmun --root '${root}' --apply`);
+      expect(runHint(row!.next!).exitCode).toBe(0);
+      expect(existsSync(join(root, "yunmun"))).toBe(true);
+      expect(existsSync(box.claudeRoot)).toBe(false);
+    } finally {
+      apply.mockRestore();
+    }
   });
 
   test("overlapping apply and undo runs keep each receipt and its active link together", async () => {
@@ -175,7 +210,7 @@ for (let i = 0; i < 6; i++) {
     expect(preview.plans).toEqual([]);
     const row = preview.rows.find((r) => r.code === "maru_root")!;
     expect(row.reason).toContain(join(box.home, ".qwen", "skills"));
-    expect(row.next).toContain("--root <dir outside ~/.maru>");
+    expect(row.next).toBe("Point qwen's skill root outside ~/.maru, then retry the original setup operation");
 
     const apply = box.run("setup", "all", "--apply", "--json");
     expect(JSON.parse(apply.out).rows.some((r: { host: string; code?: string }) => r.host === "qwen" && r.code === "maru_root")).toBe(true);

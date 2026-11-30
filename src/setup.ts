@@ -72,7 +72,7 @@ export function maruRow(host: SkillHostId, given: string, root: string, env: Env
   return {
     host, name: "*", root, change: "refused", code: "maru_root",
     reason: `${host}'s skill root is ${via}, inside ${maru}; askill never writes under ~/.maru`,
-    next: `point ${host}'s skill root elsewhere, or use askill setup ${host} --root <dir outside ~/.maru>`,
+    next: `Point ${host}'s skill root outside ~/.maru, then retry the original setup operation`,
   };
 }
 
@@ -156,7 +156,7 @@ export function planSetup(options: SetupOptions): SetupPlan {
       }
       const plan = planSkillEntry({ host, root, name: skill.name, receiptDir, sourcePath: skill.dir, retarget: options.retarget });
       const row: SetupRow = plan.change === "refused"
-        ? { ...base, change: "refused", code: plan.code, reason: plan.reason, next: rowNext({ host, name: skill.name, code: plan.code }) }
+        ? { ...base, change: "refused", code: plan.code, reason: plan.reason, next: rowNext({ ...base, code: plan.code }) }
         : { ...base, change: plan.change };
       rows.push(row);
       if (plan.change !== "refused") plans.push({ row, plan, skill, givenRoot: given });
@@ -170,19 +170,24 @@ export interface SetupResult {
   rows: SetupRow[];
 }
 
+export function setupCommand(row: Pick<SetupRow, "host" | "name"> & { root?: string }): string {
+  const root = row.root ? ` --root ${shellQuote(row.root)}` : "";
+  return `askill setup ${row.host} --skills ${shellQuote(row.name)}${root}`;
+}
+
 /** Next step for a refused host row, keyed by the agent-hosts or askill refusal code. */
-export function rowNext(row: Pick<SetupRow, "host" | "name" | "code">): string | undefined {
-  const again = `askill setup ${row.host} --skills ${shellQuote(row.name)}`;
+export function rowNext(row: Pick<SetupRow, "host" | "name" | "code"> & { root?: string }): string | undefined {
+  const again = setupCommand(row);
   switch (row.code) {
     case "invalid-receipt": return "Restore the receipt from a backup. If it cannot be restored, check the host link by hand before moving the receipt aside";
     case "duplicate_source": return "askill list";
     case "skill-tool-marker": return undefined; // owned by its tool; nothing for askill to do
     case "changed-since-preview":
     case "file-changed":
-    case "pending-operation": return again;
-    case "profile-root-changed": return `${again} --retarget`;
     case "lock-held":
     case "lock_held": return `${again} --apply`;
+    case "pending-operation": return "Finish the interrupted publication named in the refusal before retrying setup";
+    case "profile-root-changed": return `${again} --retarget --apply`;
     case "io_error":
     case "io-error": return "askill doctor";
     default: return undefined;
@@ -302,7 +307,7 @@ function applyLocked(preview: SetupPlan, home: string, env: Env): SetupResult {
       continue;
     }
     const link = join(homePaths(home).active, skill.name);
-    const retry = `askill setup ${row.host} --skills ${shellQuote(row.name)} --root ${shellQuote(row.root)}${plan.options.retarget ? " --retarget" : ""} --apply`;
+    const command = setupCommand(row);
     const previousLedger = ledger;
     let previousLink: string | undefined;
     let publishedLink = false;
@@ -336,6 +341,8 @@ function applyLocked(preview: SetupPlan, home: string, env: Env): SetupResult {
       rows.push({ ...row, change: result.change });
     } catch (error) {
       const failure = refusedRow(row, error);
+      const retarget = plan.options.retarget || failure.code === "profile-root-changed";
+      const retry = `${command}${retarget ? " --retarget" : ""} --apply`;
       // agent-hosts can refuse after renaming the link, leaving its recovery receipt in place.
       let recoveringHost = hostAttempted;
       try {
@@ -359,7 +366,12 @@ function applyLocked(preview: SetupPlan, home: string, env: Env): SetupResult {
           writeActiveLedger(home, previousLedger);
           ledger = previousLedger;
         }
-        rows.push(error instanceof AskillError ? failure : { ...failure, next: retry });
+        const next = (error instanceof AskillError && failure.code !== "lock_held")
+          || failure.code === "invalid-receipt" || failure.code === "pending-operation"
+          ? failure.next
+          : retry;
+        const guidance = failure.code === "lock_held" && failure.next ? `${failure.next}. Then retry: ${retry}` : next;
+        rows.push({ ...failure, next: guidance });
       } catch (recovery) {
         changed = true;
         const detail = recoveringHost ? "host and receipt could not be verified; active state was kept" : "active state could not be fully restored";
@@ -579,8 +591,9 @@ function undoLocked(options: Omit<SetupOptions, "catalog" | "retarget">, hosts: 
     } catch (error) {
       if (!changed && error instanceof AskillError && error.code === "maru_root") throw error;
       const failure = refusedRow(row, error);
-      const retry = `askill setup ${receipt.host} --root ${shellQuote(recorded)} --skills ${shellQuote(receipt.name)} --undo`;
-      rows.push({ ...failure, next: failure.next ? `${failure.next}. Then retry: ${retry}` : retry });
+      const retry = `${setupCommand(row)} --undo`;
+      const guidance = error instanceof AskillError || failure.code === "invalid-receipt" ? failure.next : undefined;
+      rows.push({ ...failure, next: guidance ? `${guidance}. Then retry: ${retry}` : retry });
     }
   }
   const names = root === undefined ? Object.keys(ledger) : [...undone];

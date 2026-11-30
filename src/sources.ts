@@ -129,15 +129,39 @@ export interface DirtyReport {
   git: boolean;
   dirty: boolean;
   changes: string[];
+  error?: string;
 }
 
 /** Uncommitted git changes in each registered source; a non-git source reports `git: false`. */
 export function sourceDirty(home: string): DirtyReport[] {
   return loadSources(home).map(({ id, path }) => {
-    const r = Bun.spawnSync(["git", "--no-optional-locks", "-C", path, "status", "--porcelain=v1", "--untracked-files=normal", "--", "."], { stderr: "pipe" });
-    if (r.exitCode !== 0) return { id, path, git: false, dirty: false, changes: [] };
-    const changes = r.stdout.toString().split("\n").filter(Boolean);
-    return { id, path, git: true, dirty: changes.length > 0, changes };
+    const empty = { id, path, dirty: false, changes: [] };
+    const runGit = (args: string[]) => Bun.spawnSync(["git", "--no-optional-locks", "-C", path, ...args], {
+      env: { ...process.env, LC_ALL: "C" }, stderr: "pipe",
+    });
+    const gitError = (args: string[], cause: string) =>
+      ({ ...empty, git: true, error: `git ${args.join(" ")} failed: ${cause}` });
+
+    let args = ["rev-parse", "--is-inside-work-tree"];
+    try {
+      const probe = runGit(args);
+      const probeError = probe.stderr.toString().trim();
+      if (probe.exitCode !== 0) {
+        if (probeError.startsWith("fatal: not a git repository (")) return { ...empty, git: false };
+        return gitError(args, probeError || `exit ${probe.exitCode}`);
+      }
+      const worktree = probe.stdout.toString().trim();
+      if (worktree === "false") return { ...empty, git: false };
+      if (worktree !== "true") return gitError(args, `unexpected output: ${worktree}`);
+
+      args = ["status", "--porcelain=v1", "--untracked-files=normal", "--", "."];
+      const status = runGit(args);
+      if (status.exitCode !== 0) return gitError(args, status.stderr.toString().trim() || `exit ${status.exitCode}`);
+      const changes = status.stdout.toString().split("\n").filter(Boolean);
+      return { id, path, git: true, dirty: changes.length > 0, changes };
+    } catch (error) {
+      return gitError(args, (error as Error).message);
+    }
   });
 }
 

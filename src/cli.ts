@@ -10,7 +10,7 @@ import { checkEnv, syncEnv } from "./env.ts";
 import { runDoctor } from "./doctor.ts";
 import { AskillError, shellQuote, skillsHome } from "./home.ts";
 import { resolveSkill } from "./resolve.ts";
-import { applySetup, planSetup, undoSetup, type SetupRow } from "./setup.ts";
+import { applySetup, planSetup, setupCommand, undoSetup, type SetupRow } from "./setup.ts";
 import { activeCatalog, addSource, missingSkill, loadSources, removeSource, sourceDirty, SOURCE_TIERS, type RegisteredTier } from "./sources.ts";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -251,7 +251,18 @@ export async function main(argv: string[]): Promise<number> {
         const plan = planSetup({ target: args[0]!, catalog: activeCatalog(root, home), home, skills, root: values.root, retarget: values.retarget });
         if (!values.apply) {
           setupReport(report, plan.rows, "Setup preview");
-          if (plan.plans.some(({ row }) => row.change !== "unchanged")) report.next(`askill ${argv.filter((arg) => arg !== "--json").map(shellQuote).join(" ")} --apply`);
+          if (plan.plans.some(({ row }) => row.change !== "unchanged")) {
+            const byHost = new Map<SetupRow["host"], { root: string; skills: string[] }>();
+            for (const { row } of plan.plans) {
+              const group = byHost.get(row.host) ?? { root: row.root, skills: [] };
+              group.skills.push(row.name);
+              byHost.set(row.host, group);
+            }
+            for (const [host, { root, skills }] of byHost) {
+              const command = setupCommand({ host, root, name: skills.join(",") });
+              report.next(`${command}${values.retarget ? " --retarget" : ""} --apply`);
+            }
+          }
           return out({ mode: plan.mode, rows: plan.rows });
         }
         const result = applySetup(plan, home);
@@ -350,11 +361,18 @@ function sourceCommand(
       const dirty = sourceDirty(home);
       report.header("askill", "Source changes");
       for (const source of dirty) {
+        if (source.error) {
+          report.bullet("fail", `${source.id}: ${source.error}`);
+          continue;
+        }
         report.bullet(!source.git ? "unknown" : source.dirty ? "warn" : "ok",
           `${source.id}: ${!source.git ? "not a git checkout" : source.dirty ? `${source.changes.length} uncommitted change(s)` : "clean"}`);
       }
       if (!dirty.length) report.line("  No sources registered.");
-      return out(dirty);
+      const failed = dirty.some((source) => source.error !== undefined);
+      if (failed) report.next("Fix the reported repository errors, then run askill source dirty");
+      out(dirty);
+      return failed ? EXIT.fail : EXIT.ok;
     }
     default:
       return usageError(io, sub ? `Unknown source subcommand "${sub}"` : "source needs add, list, remove or dirty", "source");

@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { SKILL_HOSTS } from "@staix/agent-hosts";
@@ -112,6 +112,24 @@ test("inherited help topics and command names return usage errors", () => {
       expect(invalidOption.code).toBe(2);
       expect(JSON.parse(invalidOption.err)).toMatchObject({ code: "usage" });
     }
+  } finally {
+    box.cleanup();
+  }
+});
+
+test("setup preview prints an apply command pinned to the previewed host root", () => {
+  const box = sandbox();
+  try {
+    const preview = box.run("setup", "claude", "--skills", "yunmun");
+    const command = `askill setup claude --skills yunmun --root ${box.claudeRoot} --apply`;
+    expect(preview.out).toContain(command);
+    box.env.CLAUDE_CONFIG_DIR = join(box.home, "new-default");
+    const result = Bun.spawnSync(["sh", "-c", 'askill() { bun "$ASKILL_BIN" "$@"; }; ' + command], {
+      env: { PATH: process.env.PATH ?? "", ...box.env, ASKILL_BIN: bin },
+    });
+    expect(result.exitCode).toBe(0);
+    expect(existsSync(join(box.claudeRoot, "yunmun"))).toBe(true);
+    expect(existsSync(join(box.env.CLAUDE_CONFIG_DIR, "skills", "yunmun"))).toBe(false);
   } finally {
     box.cleanup();
   }
