@@ -8,24 +8,24 @@ function parts(value) {
   if (typeof value !== "string" || !semver.test(value)) throw new Error(`invalid version ${value}; use VERSION=X.Y.Z`);
   return value.split(".").map(BigInt);
 }
-function prepare(manifest, changelog, version, date) {
+function prepare(pkg, changelog, version, date) {
   if (!version) throw new Error("VERSION is missing; run make release-prepare VERSION=X.Y.Z");
   const next = parts(version);
   let current;
-  try { current = parts(manifest.bundleVersion); } catch {
-    throw new Error(`manifest.json bundleVersion ${manifest.bundleVersion} is invalid; set it to X.Y.Z in manifest.json in a reviewed PR`);
+  try { current = parts(pkg.version); } catch {
+    throw new Error(`package.json version ${pkg.version} is invalid; set it to X.Y.Z in package.json in a reviewed PR`);
   }
   let greater = false;
   for (let i = 0; i < 3; i++) {
     if (next[i] !== current[i]) { greater = next[i] > current[i]; break; }
   }
-  if (!greater) throw new Error(`version ${version} is not greater than ${manifest.bundleVersion}; choose a higher VERSION`);
+  if (!greater) throw new Error(`version ${version} is not greater than ${pkg.version}; choose a higher VERSION`);
   const match = /^## \[Unreleased\][ \t]*(?:\r?\n|$)([\s\S]*?)(?=^## \[|$(?![\s\S]))/m.exec(changelog);
   if (!match) throw new Error("CHANGELOG.md lacks an Unreleased section; add one before preparing");
   const content = match[1].replace(/^\s*<!--[^]*?-->\s*$/gm, "").replace(/^\s*#{3,6}\s+.*$/gm, "").trim();
   if (!content) throw new Error("Unreleased is empty; add notes under ## [Unreleased] in CHANGELOG.md, then rerun");
   const heading = `## [Unreleased]\n\n## [${version}] - ${date}\n`;
-  return { manifest: { ...manifest, bundleVersion: version }, changelog: changelog.slice(0, match.index) + heading + match[1] + changelog.slice(match.index + match[0].length) };
+  return { pkg: { ...pkg, version }, changelog: changelog.slice(0, match.index) + heading + match[1] + changelog.slice(match.index + match[0].length) };
 }
 function draft(run = (args) => execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })) {
   run(["rev-parse", "--git-dir"]);
@@ -40,12 +40,12 @@ function localDate(date) {
   return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
 }
 function selfTest() {
-  const input = { bundleVersion: "1.0.0" };
+  const input = { version: "1.0.0" };
   assert.equal(localDate(new Date(2026, 10, 22)), "2026-11-22");
-  assert.throws(() => prepare({ bundleVersion: "bad" }, "", "1.0.1", "2026-11-22"), /manifest.json bundleVersion bad is invalid/);
+  assert.throws(() => prepare({ version: "bad" }, "", "1.0.1", "2026-11-22"), /package.json version bad is invalid/);
   const log = "# Changelog\n\n## [Unreleased]\n\n### Fixed\n\n- Example\n\n## [1.0.0] - 2026-01-01\n\n- Initial\n";
   const result = prepare(input, log, "1.0.1", "2026-11-22");
-  assert.equal(result.manifest.bundleVersion, "1.0.1");
+  assert.equal(result.pkg.version, "1.0.1");
   assert.match(result.changelog, /## \[Unreleased\]\n\n## \[1\.0\.1\] - 2026-11-22\n\n### Fixed/);
   for (const value of ["1.0.0", "0.9.9", "1.01.0", "x"]) assert.throws(() => prepare(input, log, value, "2026-11-22"));
   assert.throws(() => prepare(input, "## [Unreleased]\n\n## [1.0.0] - 2026-01-01\n", "1.0.1", "2026-11-22"), /empty/);
@@ -60,10 +60,10 @@ function selfTest() {
 if (process.argv[2] === "--self-test") selfTest();
 else {
   try {
-    const manifest = JSON.parse(readFileSync("manifest.json", "utf8"));
+    const pkg = JSON.parse(readFileSync("package.json", "utf8"));
     const changelog = readFileSync("CHANGELOG.md", "utf8");
-    const result = prepare(manifest, changelog, process.argv[2], localDate(new Date()));
-    writeFileSync("manifest.json", `${JSON.stringify(result.manifest, null, 2)}\n`);
+    const result = prepare(pkg, changelog, process.argv[2], localDate(new Date()));
+    writeFileSync("package.json", `${JSON.stringify(result.pkg, null, 2)}\n`);
     writeFileSync("CHANGELOG.md", result.changelog);
     console.log(`Prepared ${process.argv[2]}; review and submit the changes in a PR.`);
   } catch (error) {

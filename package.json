@@ -1,11 +1,10 @@
 {
   "name": "@staix/agent-skills",
-  "version": "0.0.0",
-  "private": true,
-  "description": "OTA skill bundle source for the Maru desktop app",
+  "version": "0.1.0",
+  "private": false,
+  "description": "Portable skills and command-line tooling for AI agent hosts",
   "devDependencies": {
     "@staix/agent-console": "0.2.0",
-    "@tauri-apps/cli": "^2.10.0",
     "@types/bun": "1.4.4",
     "typescript": "^5.9.3"
   },
@@ -22,10 +21,29 @@
     "bun": ">=1.4.4"
   },
   "scripts": {
-    "check": "tsc --noEmit && bun test && make skills-verify"
+    "check": "tsc --noEmit && bun test && make skills-verify && bun scripts/package-smoke.ts"
   },
   "dependencies": {
     "@staix/agent-hosts": "^0.3.0",
     "@staix/cli-output": "^0.1.4"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/STAIxBWLB/agent-skills.git"
+  },
+  "files": [
+    "skills/",
+    "envs/",
+    "lib/",
+    "docs/",
+    "manifest.json",
+    "SKILL_INDEX.md",
+    "bin/",
+    "src/",
+    "README.md",
+    "CHANGELOG.md"
+  ],
+  "publishConfig": {
+    "access": "public"
   }
 }

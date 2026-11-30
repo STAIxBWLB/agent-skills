@@ -1,19 +1,16 @@
-name: CI
-
-# Verify-only guard for pull requests. The release workflow publishes on
-# push to main; without this, a PR could merge a bundle that fails
-# verification and break the publish run (or ship something the app would
-# reject). No secrets, no signing, no publishing here.
+name: Check
 
 on:
   pull_request:
+  push:
+    branches: [main]
 
 permissions:
   contents: read
 
-# A new push to the same PR supersedes the running check.
+# PR updates supersede older PR checks. Keep one result per main commit for release tags.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
 jobs:
@@ -43,5 +40,5 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Check (tsc, bun test, make skills-verify)
+      - name: Check (TypeScript, tests, skills verification and package smoke)
         run: bun run check

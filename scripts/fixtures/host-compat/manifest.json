@@ -1,9 +1,6 @@
 {
   "version": 1,
-  "bundleVersion": "0.0.0",
   "repoSlug": "fixtures/host-compat",
-  "channelTag": "fixtures",
-  "minAppVersion": "0.0.0",
   "skillsSubdir": "skills",
   "skills": [
     {

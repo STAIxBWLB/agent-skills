@@ -1,0 +1,99 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    name: Validate release tarball
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - name: Require matching tag, main ancestry and release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ "$(git rev-parse HEAD)" != "$GITHUB_SHA" ]]; then
+            echo "Release checkout does not match the triggering commit $GITHUB_SHA." >&2
+            exit 1
+          fi
+          gh auth setup-git --hostname github.com
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          node scripts/release-tag-check.mjs
+      - name: Require green Check on the tagged main commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha=$(git rev-parse HEAD)
+          result=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
+            -f head_sha="$sha" -f branch=main -f event=push \
+            --jq '.workflow_runs[0] | [.status, .conclusion] | join(":")')
+          if [[ "$result" != completed:success ]]; then
+            echo "Check must pass on main commit $sha before release. Once it is green, rerun this workflow." >&2
+            exit 1
+          fi
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.4
+      - run: pnpm install --frozen-lockfile
+      - name: Pack the release artifact
+        run: |
+          dir="$RUNNER_TEMP/askill-release"
+          mkdir -p "$dir"
+          archive=$(npm pack --json --ignore-scripts --pack-destination "$dir" | jq -er 'if type == "array" then .[0] else .[] end | .filename')
+          mv "$dir/$archive" "$dir/package.tgz"
+          (cd "$dir" && sha256sum package.tgz > SHA256SUMS)
+          echo "ASKILL_SMOKE_TARBALL=$dir/package.tgz" >> "$GITHUB_ENV"
+      - run: bun run check
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: askill-${{ github.sha }}
+          path: ${{ runner.temp }}/askill-release/
+          if-no-files-found: error
+
+  publish:
+    name: Publish validated tarball using npm OIDC
+    needs: validate
+    if: github.repository == 'STAIxBWLB/agent-skills' && vars.NPM_PUBLISH_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: npm-production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "24"
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          name: askill-${{ github.sha }}
+          path: ${{ runner.temp }}/askill-release/
+      - name: Publish the exact validated archive
+        run: |
+          cd "$RUNNER_TEMP/askill-release"
+          sha256sum --check SHA256SUMS
+          npm publish ./package.tgz --provenance --access public --ignore-scripts
