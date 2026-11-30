@@ -233,3 +233,151 @@ describe("console guards (sandbox only)", () => {
     }
   });
 });
+
+describe("sync review fixes (sandbox only)", () => {
+  const fp = (r: unknown) => (r && typeof r === "object" && "fingerprint" in r ? String((r as { fingerprint: unknown }).fingerprint) : "");
+  const withSource = (b: ReturnType<typeof sandbox>, dir: string) => {
+    const home = join(b.hub, "skills");
+    mkdirSync(home, { recursive: true });
+    writeFileSync(join(home, "sources.json"), JSON.stringify({ version: 1, sources: [{ id: "extra", path: realpathSync(dir), tier: "local" }] }));
+  };
+  const skillAt = (dir: string, name: string) => {
+    mkdirSync(join(dir, name), { recursive: true });
+    writeFileSync(join(dir, name, "SKILL.md"), `---\nname: ${name}\ndescription: x\n---\n`);
+  };
+
+  test("a source change with the same change kind invalidates the apply fingerprint and shows in the preview", async () => {
+    const b = sandbox();
+    try {
+      const a = join(b.base, "a"), c = join(b.base, "c");
+      skillAt(a, "moved"); skillAt(c, "moved");
+      withSource(b, a);
+      const provider = await createPlugin(b.env).open({ home: b.hub, log: () => {} });
+      const first = await provider.action({ action: "sync.apply", host: "claude", skills: ["moved"] });
+      expect(("preview" in first ? first.preview : []).join("\n")).toContain(realpathSync(a));
+      withSource(b, c);
+      const late = await provider.action({ action: "sync.apply", host: "claude", skills: ["moved"], confirmed: true, fingerprint: fp(first) });
+      expect(late.ok).toBe(false);
+      expect("needsConfirm" in late && late.needsConfirm).toBe(true);
+      expect(existsSync(join(b.claudeRoot, "moved"))).toBe(false);
+    } finally {
+      b.cleanup();
+    }
+  });
+
+  test("the offered undo covers only links this apply added, not links that existed before", async () => {
+    const b = sandbox();
+    try {
+      const provider = await createPlugin(b.env).open({ home: b.hub, log: () => {} });
+      const pre = await provider.action({ action: "sync.apply", host: "claude", skills: ["yunmun"] });
+      expect((await provider.action({ action: "sync.apply", host: "claude", skills: ["yunmun"], confirmed: true, fingerprint: fp(pre) })).ok).toBe(true);
+      const first = await provider.action({ action: "sync.apply", host: "claude" });
+      const done = await provider.action({ action: "sync.apply", host: "claude", confirmed: true, fingerprint: fp(first) });
+      expect(done.ok).toBe(true);
+      const undo = (done as { undo?: Record<string, unknown> }).undo!;
+      const pairs = undo.pairs as { host: string; name: string }[];
+      expect(pairs.length).toBeGreaterThan(0);
+      expect(pairs.some((pair) => pair.name === "yunmun")).toBe(false);
+      const ask = await provider.action({ ...undo, action: "sync.undo" });
+      expect(("preview" in ask ? ask.preview : []).some((text) => text.includes("yunmun"))).toBe(false);
+      const undone = await provider.action({ ...undo, action: "sync.undo", confirmed: true, fingerprint: fp(ask) });
+      expect(undone.ok).toBe(true);
+      expect(existsSync(join(b.claudeRoot, "yunmun", "SKILL.md"))).toBe(true);
+      for (const pair of pairs) expect(existsSync(join(b.claudeRoot, pair.name))).toBe(false);
+    } finally {
+      b.cleanup();
+    }
+  });
+
+  test("a refused undo returns an error with the cause and a next step", async () => {
+    const b = sandbox();
+    try {
+      const provider = await createPlugin(b.env).open({ home: b.hub, log: () => {} });
+      const first = await provider.action({ action: "sync.apply", host: "claude", skills: ["yunmun"] });
+      expect((await provider.action({ action: "sync.apply", host: "claude", skills: ["yunmun"], confirmed: true, fingerprint: fp(first) })).ok).toBe(true);
+      rmSync(join(b.claudeRoot, "yunmun"), { recursive: true, force: true });
+      mkdirSync(join(b.claudeRoot, "yunmun"));
+      writeFileSync(join(b.claudeRoot, "yunmun", "SKILL.md"), "mine");
+      const ask = await provider.action({ action: "sync.undo", host: "claude" });
+      const result = await provider.action({ action: "sync.undo", host: "claude", confirmed: true, fingerprint: fp(ask) });
+      expect(result.ok).toBe(false);
+      const error = "error" in result ? result.error : "";
+      expect(error).toContain("refused, nothing changed");
+      expect(error).toContain("next:");
+      expect(readFileSync(join(b.claudeRoot, "yunmun", "SKILL.md"), "utf8")).toBe("mine");
+    } finally {
+      b.cleanup();
+    }
+  });
+
+  test("the relink hint names the hosts that have a receipt for the skill", async () => {
+    const b = sandbox();
+    try {
+      const extra = join(b.base, "extra");
+      skillAt(extra, "gone");
+      withSource(b, extra);
+      const home = join(b.hub, "skills");
+      applySetup(planSetup({ target: "claude", catalog: activeCatalog(repoRoot, home), home, env: b.env, skills: ["gone"] }), home);
+      rmSync(join(extra, "gone"), { recursive: true });
+      skillAt(join(b.base, "other"), "gone");
+      writeFileSync(join(home, "sources.json"), JSON.stringify({ version: 1, sources: [{ id: "extra", path: realpathSync(join(b.base, "other")), tier: "local" }] }));
+      const provider = await createPlugin(b.env).open({ home: b.hub, log: () => {} });
+      const items = (await provider.snapshot({ after: 0, panel: "inbox" })).items as { id: string; detail: string }[];
+      const detail = items.find((item) => item.id === "askill:active:gone")?.detail ?? "";
+      expect(detail).toContain("askill setup claude --skills gone --apply");
+      expect(detail).not.toContain("setup all --skills gone --apply");
+    } finally {
+      b.cleanup();
+    }
+  });
+});
+
+describe("catalog panel (fake DOM)", () => {
+  interface Node { tag: string; props: Record<string, unknown>; children: Node[]; value?: string; parent?: Node; replaceChildren(...c: Node[]): void; append(...c: Node[]): void; remove(): void; focus(): void }
+  let active: Node | undefined;
+  const make = (tag: string, props: Record<string, unknown> = {}, ...kids: (Node | string)[]): Node => {
+    const node: Node = {
+      tag, props, children: [], value: props.value as string | undefined, parent: undefined,
+      replaceChildren(...c) { for (const old of node.children) old.parent = undefined; node.children = []; node.append(...c); },
+      append(...c) { for (const child of c) { child.parent = node; node.children.push(child); } },
+      remove() { if (node.parent) node.parent.children = node.parent.children.filter((x) => x !== node); node.parent = undefined; },
+      focus() { active = node; },
+    };
+    node.append(...kids.filter((k): k is Node => typeof k !== "string"));
+    return node;
+  };
+  const attached = (node: Node, root: Node) => { for (let n: Node | undefined = node; n; n = n.parent) if (n === root) return true; return false; };
+  const find = (node: Node, tag: string): Node | undefined => node.tag === tag ? node : node.children.map((c) => find(c, tag)).find(Boolean);
+
+  test("the search input stays mounted and focused while typing and across polls; tags are shown", async () => {
+    const mount = make("mount");
+    let onSnap: (s: Record<string, unknown>) => void = () => {};
+    const tables: { columns: { key: string }[]; rows: Record<string, string>[] }[] = [];
+    const ui = {
+      h: make, notice: () => make("notice"), empty: () => make("empty"), rows: () => make("rows"), row: () => make("row"), bars: () => make("bars"), button: () => make("button"),
+      table: (t: (typeof tables)[number]) => { tables.push(t); return make("table"); },
+    };
+    const host = { ui, mount, onSnapshot: (cb: typeof onSnap) => { onSnap = cb; }, toast: () => { throw new Error("panel must not toast"); }, snapshot: () => { throw new Error("no extra snapshot"); } };
+    const mod = await import("../src/ui/panel.js");
+    const view = mod.default(host);
+    view.show("catalog", {});
+    const snap = { skills: [{ name: "yunmun", description: "d", source: "core", tier: "core", tags: ["writing"], installable: true, hosts: [] }, { name: "other", description: "d", source: "core", tier: "core", tags: [], installable: true, hosts: [] }] };
+    onSnap(snap);
+    const input = find(mount, "input")!;
+    input.focus();
+    for (const text of ["w", "wr", "wri"]) {
+      input.value = text;
+      (input.props.oninput as () => void)();
+      expect(find(mount, "input")).toBe(input);
+      expect(attached(input, mount)).toBe(true);
+      expect(active).toBe(input);
+    }
+    onSnap(snap);
+    expect(find(mount, "input")).toBe(input);
+    expect(attached(input, mount)).toBe(true);
+    const last = tables.at(-1)!;
+    expect(last.columns.map((c) => c.key)).toContain("tags");
+    expect(last.rows.map((r) => r.name)).toEqual(["yunmun"]);
+    expect(last.rows[0]!.tags).toBe("writing");
+  });
+});

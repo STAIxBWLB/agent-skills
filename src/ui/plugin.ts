@@ -9,7 +9,7 @@ import { PACKAGE_ROOT } from "../console.ts";
 import { runDoctor } from "../doctor.ts";
 import { checkEnv } from "../env.ts";
 import { AskillError, homePaths, shellQuote, skillsHome } from "../home.ts";
-import { applySetup, planSetup, readActive, readReceipts, skillHosts, undoSetup, type SetupRow } from "../setup.ts";
+import { applySetup, planSetup, readActive, readReceipts, rowNext, skillHosts, undoSetup, type SetupRow } from "../setup.ts";
 import { activeCatalog, loadSources, sourceDirty } from "../sources.ts";
 
 const asset = (file: string) => Bun.file(new URL(file, import.meta.url)).text();
@@ -47,15 +47,37 @@ function parseSkills(value: unknown): string[] | undefined {
   return value as string[];
 }
 
+/** Exact host/name pairs, as offered by a sync.apply result for its undo. */
+function parsePairs(value: unknown): Array<{ host: string; name: string }> | undefined {
+  if (value === undefined) return undefined;
+  const ok = Array.isArray(value) && value.every((item) => item && typeof item === "object" && typeof (item as { host?: unknown }).host === "string" && typeof (item as { name?: unknown }).name === "string");
+  if (!ok) throw new AskillError("usage", "pairs must be a list of {host, name}");
+  return (value as Array<{ host: string; name: string }>).map(({ host, name }) => ({ host, name }));
+}
+
+/** A refused row as the panel shows it: what, why, and the next step. */
+function refusal(row: SetupRow) {
+  const next = row.next ?? rowNext(row) ?? `inspect ${join(row.root, row.name)}; askill left it as is`;
+  return { host: row.host, name: row.name, code: row.code ?? "refused", reason: row.reason ?? row.code ?? "refused", next };
+}
+
+/** Outcome of a write: an error when nothing succeeded, else what changed plus every refusal. */
+function outcome(done: string, succeeded: number, refused: SetupRow[], rows: SetupRow[], extra: Record<string, unknown> = {}): ActionResult {
+  const reasons = refused.map(refusal);
+  const why = reasons.map((r) => `${r.host}: ${r.name}: ${r.reason} (next: ${r.next})`).join("; ");
+  if (succeeded === 0 && reasons.length) return { ok: false, error: `${reasons.length} refused, nothing changed. ${why}` };
+  return { ok: true, message: reasons.length ? `${done}; ${reasons.length} refused: ${why}` : done, rows, refused: reasons, ...extra };
+}
+
 function hostOf(value: unknown): string {
   if (typeof value !== "string" || !value) throw new AskillError("usage", "host is required: a host name or all");
   return value;
 }
 
 const fingerprintOf = (kind: string, host: string, rows: SetupRow[]) =>
-  createHash("sha256").update(JSON.stringify([kind, host, rows.map((row) => [row.host, row.name, row.root, row.change, row.code ?? ""])])).digest("hex");
+  createHash("sha256").update(JSON.stringify([kind, host, rows.map((row) => [row.host, row.name, row.root, row.source ?? "", row.change, row.code ?? ""])])).digest("hex");
 
-const line = (row: SetupRow) => `${row.host}: ${row.name} ${row.change}${row.code ? ` (${row.code})` : ""}`;
+const line = (row: SetupRow) => `${row.host}: ${row.name} ${row.change}${row.source ? ` from ${row.source}` : ""}${row.code ? ` (${row.code})` : ""}`;
 
 /**
  * Build the plugin. `env` selects the host skill roots (HOME, CLAUDE_CONFIG_DIR, ...); the console
@@ -94,12 +116,17 @@ async function openProvider(ctx: ConsoleContext, env: Readonly<Record<string, st
         });
       }
       const known = new Set(catalog.skills.map((skill) => skill.name));
+      const receipts = readReceipts(home);
       for (const link of readActive(home)) {
         if (!link.broken) continue;
         // --undo has no preview, so the hint is scoped to this one skill; --apply only while it is still in the catalog.
         const quoted = shellQuote(link.name);
+        const hosts = [...new Set(receipts.filter((receipt) => receipt.name === link.name).map((receipt) => receipt.host))];
+        const relink = hosts.length
+          ? hosts.map((h) => `askill setup ${h} --skills ${quoted} --apply`).join(" and ")
+          : `askill setup all --skills ${quoted} --apply (this links it on every supported host)`;
         const fix = known.has(link.name)
-          ? `Run askill setup all --skills ${quoted} --apply to relink it, or askill setup all --skills ${quoted} --undo to unlink it.`
+          ? `Run ${relink} to relink it, or askill setup all --skills ${quoted} --undo to unlink it.`
           : `Run askill setup all --skills ${quoted} --undo to unlink it.`;
         items.push({
           id: `askill:active:${link.name}`, group: "alert", kind: "broken_active", title: `active/${link.name} points at a missing folder`,
@@ -184,15 +211,22 @@ async function openProvider(ctx: ConsoleContext, env: Readonly<Record<string, st
               };
             }
             const result = applySetup(preview, home);
-            const refused = result.rows.filter((row) => row.change === "refused").length;
-            return { ok: true, message: `${result.rows.length - refused} linked or unchanged, ${refused} refused`, rows: result.rows, undo: { action: "sync.undo", host, ...(skills ? { skills } : {}) } };
+            const refused = result.rows.filter((row) => row.change === "refused" || row.code === "active-foreign");
+            // Undo covers only links this apply created; replaced links cannot be restored by undo.
+            const added = result.rows.filter((row) => row.change === "add").map((row) => ({ host: row.host, name: row.name }));
+            const linked = result.rows.filter((row) => row.change !== "refused" && row.change !== "unchanged").length;
+            const unchanged = result.rows.filter((row) => row.change === "unchanged").length;
+            return outcome(`${linked} linked, ${unchanged} unchanged`, linked + unchanged, refused, result.rows,
+              added.length ? { undo: { action: "sync.undo", host, pairs: added } } : {});
           }
           case "sync.undo": {
             const host = hostOf(input.host);
             const skills = parseSkills(input.skills);
-            const owned = readReceipts(home).filter((receipt) => (host === "all" || receipt.host === host) && (!skills || skills.includes(receipt.name)));
+            const pairs = parsePairs(input.pairs);
+            const owned = readReceipts(home).filter((receipt) => (host === "all" || receipt.host === host) && (!skills || skills.includes(receipt.name))
+              && (!pairs || pairs.some((pair) => pair.host === receipt.host && pair.name === receipt.name)));
             const rows = owned.map((receipt): SetupRow => ({ host: receipt.host, name: receipt.name, root: join(receipt.targetPath, ".."), change: "remove" }));
-            const fingerprint = fingerprintOf("undo", host, rows);
+            const fingerprint = fingerprintOf(pairs ? "undo-pairs" : "undo", host, rows);
             if (input.confirmed !== true || input.fingerprint !== fingerprint) {
               return {
                 ok: false, needsConfirm: true, fingerprint, verb: "Unlink skills",
@@ -200,8 +234,13 @@ async function openProvider(ctx: ConsoleContext, env: Readonly<Record<string, st
                 changes: owned.map((receipt) => ({ op: "delete", target: receipt.targetPath, note: "only if still the link askill made" })),
               };
             }
-            const result = undoSetup({ target: host, home, env, skills });
-            return { ok: true, message: `${result.rows.filter((row) => row.change === "removed").length} unlinked`, rows: result.rows };
+            const results = pairs
+              ? owned.flatMap((receipt) => undoSetup({ target: receipt.host, home, env, skills: [receipt.name] }).rows.filter((row) => row.name === receipt.name))
+              : undoSetup({ target: host, home, env, skills }).rows;
+            const removed = results.filter((row) => row.change === "removed").length;
+            const absent = results.filter((row) => row.change === "unchanged").length;
+            const refused = results.filter((row) => row.change === "refused");
+            return outcome(`${removed} unlinked${absent ? `, ${absent} already absent` : ""}`, removed + absent, refused, results);
           }
           default:
             return { ok: false, error: `Unknown action "${input.action}"` };

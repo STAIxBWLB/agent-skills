@@ -10,11 +10,33 @@ export default (host) => {
   const tone = (level) => (level === "fail" ? "err" : level === "warn" ? "warn" : "ok");
   const count = (obj) => Object.entries(obj ?? {}).map(([label, value]) => ({ label, value: Number(value) || 0 }));
 
-  /** Two-step write: the first call returns needsConfirm, which the shell confirms before the second call. */
+  /** Two-step write: the shell confirms needsConfirm and shows the result toast; refused rows stay on the panel. */
+  let outcome = null;
   const run = async (input) => {
     const result = await host.action(input);
-    if (result && result.ok) host.toast(result.message ?? "Done");
-    else if (result && result.error) host.toast(result.error);
+    const refused = (result?.refused ?? []).map((r) => `${r.host}: ${r.name} refused: ${r.reason ?? r.code ?? "unknown"}${r.next ? ` · next: ${r.next}` : ""}`);
+    outcome = result && (result.ok || result.error) ? { ok: !!result.ok, text: result.ok ? result.message : result.error, refused } : null;
+    if (panel === "sync") render(last);
+  };
+
+  let catalogShell = null;
+  const catalogResults = (s) => {
+    const q = String(params.q ?? "").toLowerCase();
+    const skills = (s.skills ?? []).filter((k) => !q || `${k.name} ${k.description} ${(k.tags ?? []).join(" ")}`.toLowerCase().includes(q));
+    return [
+      ...(s.errors ?? []).map((e) => ui.notice(`source ${e.source}: ${e.message}`, "err")),
+      ui.table({
+        caption: `${skills.length} skills`,
+        columns: [
+          { key: "name", label: "Skill" }, { key: "source", label: "Source" }, { key: "tier", label: "Tier" }, { key: "tags", label: "Tags" },
+          { key: "hosts", label: "Hosts" }, { key: "state", label: "State" }, { key: "description", label: "Description" },
+        ],
+        rows: skills.map((k) => ({
+          name: k.name, source: k.source, tier: k.tier, tags: (k.tags ?? []).join(", ") || "-", hosts: k.hosts.join(", ") || "-",
+          state: k.installable ? "installable" : (k.reason ?? "blocked"), description: k.description,
+        })),
+      }),
+    ];
   };
 
   const views = {
@@ -33,25 +55,14 @@ export default (host) => {
       ];
     },
     catalog(s) {
-      const q = String(params.q ?? "").toLowerCase();
-      const skills = (s.skills ?? []).filter((k) => !q || `${k.name} ${k.description} ${k.tags.join(" ")}`.toLowerCase().includes(q));
-      const search = h("input", { type: "search", name: "q", class: "askill-input", placeholder: "Filter skills", "aria-label": "Filter skills", value: params.q ?? "",
-        oninput: () => { params = { ...params, q: search.value }; render(last); } });
-      return [
-        h("label", { class: "askill-bar" }, h("span", { text: "Filter" }), search),
-        ...(s.errors ?? []).map((e) => ui.notice(`source ${e.source}: ${e.message}`, "err")),
-        ui.table({
-          caption: `${skills.length} skills`,
-          columns: [
-            { key: "name", label: "Skill" }, { key: "source", label: "Source" }, { key: "tier", label: "Tier" },
-            { key: "hosts", label: "Hosts" }, { key: "state", label: "State" }, { key: "description", label: "Description" },
-          ],
-          rows: skills.map((k) => ({
-            name: k.name, source: k.source, tier: k.tier, hosts: k.hosts.join(", ") || "-",
-            state: k.installable ? "installable" : (k.reason ?? "blocked"), description: k.description,
-          })),
-        }),
-      ];
+      // The search input stays mounted across keystrokes and polls; only the results are replaced.
+      if (!catalogShell) {
+        const search = h("input", { type: "search", name: "q", class: "askill-input", placeholder: "Filter skills", "aria-label": "Filter skills", value: params.q ?? "",
+          oninput: () => { params = { ...params, q: search.value }; catalogShell.results.replaceChildren(...catalogResults(last)); } });
+        catalogShell = { bar: h("label", { class: "askill-bar" }, h("span", { text: "Filter" }), search), results: h("div", { class: "askill-results" }) };
+      }
+      catalogShell.results.replaceChildren(...catalogResults(s));
+      return [catalogShell.bar, catalogShell.results];
     },
     sources(s) {
       const dirty = new Map((s.dirty ?? []).map((d) => [d.id, d]));
@@ -71,6 +82,8 @@ export default (host) => {
       const pending = rows.filter((r) => r.change !== "unchanged" && r.change !== "refused").length;
       return [
         h("label", { class: "askill-bar" }, h("span", { text: "Host" }), select),
+        outcome && ui.notice(outcome.text ?? "", outcome.ok && !outcome.refused.length ? "ok" : outcome.ok ? "warn" : "err"),
+        ...(outcome?.refused ?? []).map((text) => ui.notice(text, "warn")),
         h("div", { class: "askill-bar" },
           ui.button(`Link ${pending} skill${pending === 1 ? "" : "s"}`, () => run({ action: "sync.apply", host: s.host }), { tone: "primary", disabled: pending === 0 }),
           ui.button("Unlink askill skills", () => run({ action: "sync.undo", host: s.host }), { tone: "danger" })),
@@ -86,16 +99,18 @@ export default (host) => {
   let last = {};
   const render = (s) => {
     last = s;
-    const body = s.error ? [ui.notice(s.error, "err")] : views[panel]?.(s) ?? [ui.empty("Unknown panel")];
-    root.replaceChildren(...body.filter(Boolean));
+    const body = (s.error ? [ui.notice(s.error, "err")] : views[panel]?.(s) ?? [ui.empty("Unknown panel")]).filter(Boolean);
+    // Leave mounted nodes in place so a focused input keeps focus and IME composition.
+    if (body.length !== root.children.length || body.some((node, i) => node !== root.children[i])) root.replaceChildren(...body);
   };
   host.onSnapshot(render);
   return {
     show(id, p = {}) {
       panel = id;
       params = p;
+      catalogShell = null;
+      outcome = null;
       root.replaceChildren();
-      if (id === "sync" && p.host) host.snapshot({ host: p.host }).then(render);
     },
     hide() {},
     destroy() { root.remove(); },

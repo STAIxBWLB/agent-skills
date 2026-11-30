@@ -39,10 +39,6 @@ export function insideMaru(path: string, env: Env = process.env): string | undef
   return path === maru || path.startsWith(`${maru}/`) ? maru : undefined;
 }
 
-/**
- * `$AGENTHUB_HOME/skills`, default `~/.agenthub/skills`. A relative `AGENTHUB_HOME` is refused,
- * as @staix/agent-hosts refuses a relative host override. Nothing here resolves under `~/.maru`.
- */
 /** The family home as given: `$AGENTHUB_HOME`, default `~/.agenthub`. A relative value is refused. */
 export function familyHome(env: Env = process.env): string {
   const hub = env.AGENTHUB_HOME?.trim();
@@ -52,6 +48,10 @@ export function familyHome(env: Env = process.env): string {
   return resolve(hub || join(userHome(env), ".agenthub"));
 }
 
+/**
+ * `$AGENTHUB_HOME/skills`, default `~/.agenthub/skills`. A relative `AGENTHUB_HOME` is refused,
+ * as @staix/agent-hosts refuses a relative host override. Nothing here resolves under `~/.maru`.
+ */
 export function skillsHome(env: Env = process.env): string {
   const given = join(familyHome(env), "skills");
   checkState(given, env);
