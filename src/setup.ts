@@ -49,6 +49,7 @@ export interface SetupRow {
 
 export interface SetupPlan {
   mode: "preview";
+  userHome?: string;
   rows: SetupRow[];
   plans: Array<{ row: SetupRow; plan: SkillEntryPlan; skill: CatalogSkill }>;
 }
@@ -121,23 +122,13 @@ export function planSetup(options: SetupOptions): SetupPlan {
     }
   }
   const plans: SetupPlan["plans"] = [];
-  // A receipt recorded under ~/.maru (for example before a host root moved) would make a retarget
-  // remove the prior link there; refuse that skill on that host instead.
-  const priorInMaru = new Map<string, { prior: string; file: string }>();
-  for (const receipt of readReceipts(options.home, hosts)) {
-    const prior = resolve(receipt.targetPath, "..");
-    if (insideMaru(physical(prior), env)) priorInMaru.set(`${receipt.host}\0${receipt.name}`, { prior, file: receipt.file });
-  }
+  const receipts = maruReceipts(options.home, env, hosts);
   for (const [host, root] of roots) {
     for (const skill of skills) {
       const base = { host, name: skill.name, root, source: skill.dir };
-      const recorded = priorInMaru.get(`${host}\0${skill.name}`);
-      if (recorded) {
-        rows.push({
-          ...base, change: "refused", code: "maru_root",
-          reason: `${skill.name} is recorded at ${recorded.prior}, inside ~/.maru; askill never writes or removes there, so it will not retarget it. Move that receipt aside to stop tracking the link`,
-          next: `mv ${shellQuote(recorded.file)} ${shellQuote(`${recorded.file}.maru`)}`,
-        });
+      const blocked = receipts.get(receiptKey(base));
+      if (blocked) {
+        rows.push({ ...base, ...blocked });
         continue;
       }
       if (!skill.installable) {
@@ -152,7 +143,7 @@ export function planSetup(options: SetupOptions): SetupPlan {
       if (plan.change !== "refused") plans.push({ row, plan, skill });
     }
   }
-  return { mode: "preview", rows, plans };
+  return { mode: "preview", userHome: userHome(env), rows, plans };
 }
 
 export interface SetupResult {
@@ -242,7 +233,14 @@ export function applySetup(preview: SetupPlan, home: string): SetupResult {
 function applyLocked(preview: SetupPlan, home: string): SetupResult {
   ensureHome(homePaths(home).receipts);
   const rows = preview.rows.filter((row) => row.change === "refused");
+  const env = preview.userHome === undefined ? process.env : { HOME: preview.userHome };
+  const receipts = maruReceipts(home, env);
   for (const { row, plan, skill } of preview.plans) {
+    const refused = maruRow(row.host, row.root, physical(row.root), env) ?? receipts.get(receiptKey(row));
+    if (refused) {
+      rows.push({ ...row, ...refused, name: row.name });
+      continue;
+    }
     try {
       const result = applySkillEntry(plan);
       const done: SetupRow = { ...row, change: result.change };
@@ -265,7 +263,13 @@ function applyLocked(preview: SetupPlan, home: string): SetupResult {
 }
 
 /** `file` is the receipt's own path, so a recovery step can name exactly that file. */
-interface ReceiptEntry { host: SkillHostId; name: string; targetPath: string; file: string }
+interface ReceiptEntry {
+  host: SkillHostId;
+  name: string;
+  targetPath: string;
+  previousPath?: string;
+  file: string;
+}
 
 /** Skill receipts recorded under `receipts/`, for the given hosts. */
 export function readReceipts(home: string, hosts: SkillHostId[] = skillHosts()): ReceiptEntry[] {
@@ -277,13 +281,51 @@ export function readReceipts(home: string, hosts: SkillHostId[] = skillHosts()):
     try {
       const value = JSON.parse(readFileSync(join(dir, file), "utf8"));
       if (hosts.includes(value.host) && typeof value.name === "string" && typeof value.installed?.targetPath === "string") {
-        entries.push({ host: value.host, name: value.name, targetPath: value.installed.targetPath, file: join(dir, file) });
+        const previous = value.pending?.previous?.targetPath;
+        entries.push({
+          host: value.host,
+          name: value.name,
+          targetPath: value.installed.targetPath,
+          previousPath: typeof previous === "string" ? previous : undefined,
+          file: join(dir, file),
+        });
       }
     } catch {
       // A malformed receipt is reported by doctor; undo leaves it alone.
     }
   }
   return entries;
+}
+
+const receiptKey = ({ host, name }: Pick<ReceiptEntry, "host" | "name">): string => `${host}\0${name}`;
+
+function maruReceiptRefusal(
+  receipt: ReceiptEntry,
+  env: Env,
+): Pick<SetupRow, "change" | "code" | "reason" | "next"> | undefined {
+  // agent-hosts validates that the pending temporary link shares the installed link's parent.
+  // Recovery may also remove the pending previous link, which can have a different parent.
+  for (const target of [receipt.targetPath, receipt.previousPath]) {
+    if (target === undefined) continue;
+    const root = physical(resolve(target, ".."));
+    if (!insideMaru(root, env)) continue;
+    return {
+      change: "refused",
+      code: "maru_root",
+      reason: `${receipt.name} is recorded at ${root}, inside ~/.maru; askill cannot modify the link. Move that receipt aside to stop tracking it`,
+      next: `mv ${shellQuote(receipt.file)} ${shellQuote(`${receipt.file}.maru`)}`,
+    };
+  }
+  return undefined;
+}
+
+function maruReceipts(home: string, env: Env, hosts?: SkillHostId[]) {
+  const refusals = new Map<string, NonNullable<ReturnType<typeof maruReceiptRefusal>>>();
+  for (const receipt of readReceipts(home, hosts)) {
+    const refusal = maruReceiptRefusal(receipt, env);
+    if (refusal) refusals.set(receiptKey(receipt), refusal);
+  }
+  return refusals;
 }
 
 /**
@@ -312,9 +354,9 @@ function undoLocked(options: Omit<SetupOptions, "catalog" | "retarget">, hosts: 
     const recorded = resolve(receipt.targetPath, "..");
     if (root !== undefined && root !== recorded) continue;
     const row: SetupRow = { host: receipt.host, name: receipt.name, root: recorded, change: "unchanged" };
-    const maru = maruRow(receipt.host, recorded, physical(recorded), env);
+    const maru = maruReceiptRefusal(receipt, env);
     if (maru) {
-      rows.push({ ...maru, name: receipt.name });
+      rows.push({ ...row, ...maru });
       continue;
     }
     try {

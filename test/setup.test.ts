@@ -236,4 +236,41 @@ for (let i = 0; i < 6; i++) {
     expect(readlinkSync(join(maru, "yunmun"))).toBe(before);
     expect(existsSync(join(fresh, "yunmun"))).toBe(false);
   });
+  test("preview, a previously prepared apply, and undo guard pending receipt paths", () => {
+    const options = {
+      target: "claude",
+      catalog: activeCatalog(repoRoot, box.skills),
+      home: box.skills,
+      env: box.env,
+      skills: ["yunmun"],
+    };
+    applySetup(planSetup(options), box.skills);
+    const preview = planSetup(options);
+    expect(preview.plans).toHaveLength(1);
+
+    const maru = join(box.home, ".maru", "skills");
+    mkdirSync(maru, { recursive: true });
+    const sentinel = join(maru, "sentinel.txt");
+    writeFileSync(sentinel, "legacy bytes");
+    const dir = join(box.skills, "receipts");
+    const file = join(dir, readdirSync(dir).find((name) => name.endsWith(".json"))!);
+    const receipt = JSON.parse(readFileSync(file, "utf8"));
+    // A path-only fixture exercises askill's guard without a recoverable agent-hosts journal.
+    receipt.pending = { previous: { targetPath: join(maru, "yunmun") } };
+    const receiptBytes = JSON.stringify(receipt);
+    writeFileSync(file, receiptBytes);
+
+    const blocked = planSetup(options);
+    expect(blocked.plans).toEqual([]);
+    expect(blocked.rows[0]).toMatchObject({
+      code: "maru_root",
+      next: `mv ${file} ${file}.maru`,
+    });
+    expect(applySetup(preview, box.skills).rows[0]?.code).toBe("maru_root");
+    expect(undoSetup(options).rows[0]?.code).toBe("maru_root");
+    expect(readFileSync(file, "utf8")).toBe(receiptBytes);
+    expect(readdirSync(maru)).toEqual(["sentinel.txt"]);
+    expect(readFileSync(sentinel, "utf8")).toBe("legacy bytes");
+  });
+
 });
