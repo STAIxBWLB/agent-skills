@@ -5,6 +5,7 @@ skills-verify: ## Validate manifest, frontmatter, tracked inventory, and the vme
 	node scripts/check-vmem-tools.mjs
 	node scripts/release-prepare.mjs --self-test
 	node scripts/release-tag-check.mjs --self-test
+	node scripts/release-tag-check.mjs --notes-self-test
 
 .PHONY: skills-eval
 skills-eval: ## Run behavior evals in isolated temp workspaces (manual; needs an env credential, see evals/README.md)

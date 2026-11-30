@@ -16,6 +16,8 @@ jobs:
     name: Validate release tarball
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    outputs:
+      dist-tag: ${{ steps.version.outputs.dist-tag }}
     permissions:
       contents: read
       actions: read
@@ -30,6 +32,7 @@ jobs:
           node-version: "24"
           package-manager-cache: false
       - name: Require matching tag, main ancestry and release notes
+        id: version
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -40,6 +43,8 @@ jobs:
           gh auth setup-git --hostname github.com
           git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
           node scripts/release-tag-check.mjs
+          dist_tag=$(node scripts/release-tag-check.mjs --dist-tag)
+          echo "dist-tag=$dist_tag" >> "$GITHUB_OUTPUT"
       - name: Require green Check on the tagged main commit
         env:
           GH_TOKEN: ${{ github.token }}
@@ -93,7 +98,69 @@ jobs:
           name: askill-${{ github.sha }}
           path: ${{ runner.temp }}/askill-release/
       - name: Publish the exact validated archive
+        env:
+          NPM_DIST_TAG: ${{ needs.validate.outputs.dist-tag }}
         run: |
           cd "$RUNNER_TEMP/askill-release"
           sha256sum --check SHA256SUMS
-          npm publish ./package.tgz --provenance --access public --ignore-scripts
+          npm publish ./package.tgz --provenance --access public --ignore-scripts --tag "$NPM_DIST_TAG"
+
+  github-release:
+    name: Publish the GitHub release
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          name: askill-${{ github.sha }}
+          path: ${{ runner.temp }}/askill-release/
+      - name: Verify the archive and prepare GitHub release notes
+        run: |
+          if [[ "$(git rev-parse HEAD)" != "$GITHUB_SHA" ]]; then
+            echo "Release checkout does not match the triggering commit $GITHUB_SHA." >&2
+            exit 1
+          fi
+          dir="$RUNNER_TEMP/askill-release"
+          checksum=$(cd "$dir" && sha256sum package.tgz)
+          if [[ "$checksum" != "$(cat "$dir/SHA256SUMS")" ]]; then
+            echo "Archive package.tgz does not match the validated SHA256SUMS." >&2
+            exit 1
+          fi
+          name=$(jq -er '.name' package.json)
+          version=$(jq -er '.version' package.json)
+          tar -xOf "$dir/package.tgz" package/package.json |
+            jq -e --arg name "$name" --arg version "$version" '.name == $name and .version == $version' > /dev/null
+          digest=${checksum%% *}
+          node scripts/release-tag-check.mjs --notes "$digest" > "$dir/release-notes.md"
+          archive="staix-agent-skills-$version.tgz"
+          mv "$dir/package.tgz" "$dir/$archive"
+          printf '%s  %s\n' "$digest" "$archive" > "$dir/SHA256SUMS"
+          echo "RELEASE_ARCHIVE=$archive" >> "$GITHUB_ENV"
+      - name: Create or update the tagged GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          dir="$RUNNER_TEMP/askill-release"
+          tag="$GITHUB_REF_NAME"
+          flags=(--latest --prerelease=false)
+          if [[ "$tag" == *-* ]]; then
+            flags=(--latest=false --prerelease)
+          fi
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$tag" "$dir/$RELEASE_ARCHIVE" "$dir/SHA256SUMS" --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --notes-file "$dir/release-notes.md" "${flags[@]}"
+          else
+            gh release create "$tag" "$dir/$RELEASE_ARCHIVE" "$dir/SHA256SUMS" --repo "$GITHUB_REPOSITORY" \
+              --verify-tag --title "$tag" --notes-file "$dir/release-notes.md" "${flags[@]}"
+          fi
