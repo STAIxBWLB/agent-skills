@@ -254,7 +254,7 @@ describe("sync review fixes (sandbox only)", () => {
       withSource(b, a);
       const provider = await createPlugin(b.env).open({ home: b.hub, log: () => {} });
       const first = await provider.action({ action: "sync.apply", host: "claude", skills: ["moved"] });
-      expect(("preview" in first ? first.preview : []).join("\n")).toContain(realpathSync(a));
+      expect(("preview" in first ? (first.preview as string[]) : []).join("\n")).toContain(realpathSync(a));
       withSource(b, c);
       const late = await provider.action({ action: "sync.apply", host: "claude", skills: ["moved"], confirmed: true, fingerprint: fp(first) });
       expect(late.ok).toBe(false);
@@ -279,7 +279,7 @@ describe("sync review fixes (sandbox only)", () => {
       expect(pairs.length).toBeGreaterThan(0);
       expect(pairs.some((pair) => pair.name === "yunmun")).toBe(false);
       const ask = await provider.action({ ...undo, action: "sync.undo" });
-      expect(("preview" in ask ? ask.preview : []).some((text) => text.includes("yunmun"))).toBe(false);
+      expect(("preview" in ask ? (ask.preview as string[]) : []).some((text: string) => text.includes("yunmun"))).toBe(false);
       const undone = await provider.action({ ...undo, action: "sync.undo", confirmed: true, fingerprint: fp(ask) });
       expect(undone.ok).toBe(true);
       expect(existsSync(join(b.claudeRoot, "yunmun", "SKILL.md"))).toBe(true);
@@ -358,6 +358,7 @@ describe("catalog panel (fake DOM)", () => {
       table: (t: (typeof tables)[number]) => { tables.push(t); return make("table"); },
     };
     const host = { ui, mount, onSnapshot: (cb: typeof onSnap) => { onSnap = cb; }, toast: () => { throw new Error("panel must not toast"); }, snapshot: () => { throw new Error("no extra snapshot"); } };
+    // @ts-expect-error panel.js is browser JS without type declarations
     const mod = await import("../src/ui/panel.js");
     const view = mod.default(host);
     view.show("catalog", {});
