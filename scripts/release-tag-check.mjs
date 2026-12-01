@@ -40,7 +40,7 @@ function npmDistTag(version) {
 }
 
 function releaseNotes(pkg, changelog, repository, digest) {
-  if (!/^[a-f0-9]{64}$/.test(digest ?? "")) throw new Error("expected the validated tarball's SHA-256 digest");
+  if (!/^[a-f0-9]{64}$/.test(digest ?? "")) throw new Error("Expected a 64-character lowercase hexadecimal SHA-256 digest. Pass the digest of the validated package.tgz as the argument immediately after --notes.");
   const { notes, previous } = readReleaseSection(changelog, pkg.version);
   return [
     notes, "", "## Install", "", "```sh", `npm i -g ${pkg.name}@${pkg.version}`, "```", "",

@@ -128,13 +128,13 @@ jobs:
       - name: Verify the archive and prepare GitHub release notes
         run: |
           if [[ "$(git rev-parse HEAD)" != "$GITHUB_SHA" ]]; then
-            echo "Release checkout does not match the triggering commit $GITHUB_SHA." >&2
+            echo "Release checkout does not match the triggering commit $GITHUB_SHA. Check that the tag points to the intended reviewed commit, then rerun the release workflow for that tag." >&2
             exit 1
           fi
           dir="$RUNNER_TEMP/askill-release"
           checksum=$(cd "$dir" && sha256sum package.tgz)
           if [[ "$checksum" != "$(cat "$dir/SHA256SUMS")" ]]; then
-            echo "Archive package.tgz does not match the validated SHA256SUMS." >&2
+            echo "Archive package.tgz does not match the validated SHA256SUMS. Rerun validation to rebuild the artifact, then rerun the release." >&2
             exit 1
           fi
           name=$(jq -er '.name' package.json)
