@@ -36,6 +36,19 @@ describe("askill doctor", () => {
     }
   });
 
+  test.each(["absent", "empty"])("doctor warns about a %s Maru-backed user root", (state) => {
+    box.env.KIMI_CODE_HOME = join(box.home, ".maru");
+    const root = join(box.env.KIMI_CODE_HOME, "skills");
+    if (state === "empty") mkdirSync(root, { recursive: true });
+    const checks = doctor().checks.filter((check) => check.id === "root:kimi");
+    expect(checks).toEqual([expect.objectContaining({
+      level: "warn",
+      message: expect.stringContaining(`maru_root: kimi's skill root is ${root}`),
+      next: expect.stringContaining("outside ~/.maru"),
+    })]);
+    expect(existsSync(root)).toBe(state === "empty");
+  });
+
   test("vmem floor from manifest.json requires", () => {
     expect(meetsFloor("0.8.0", ">=0.8.0")).toBe(true);
     expect(meetsFloor("0.10.1", ">=0.8.0")).toBe(true);

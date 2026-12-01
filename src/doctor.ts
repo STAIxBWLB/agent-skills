@@ -180,6 +180,12 @@ export function runDoctor(options: DoctorOptions): DoctorReport {
   for (const [host, list] of Object.entries(roots.roots) as [SkillHostId, string[]][]) {
     const skillRoot = list[0];
     if (!skillRoot) continue;
+    const real = physical(skillRoot);
+    const maru = maruRow(host, skillRoot, real, env);
+    if (maru) {
+      add({ id: `root:${host}`, level: "warn", message: `maru_root: ${maru.reason}`, next: maru.next });
+      continue;
+    }
     const resolved: DoctorCheck = { id: `root:${host}`, level: "ok", message: `user skill root ${skillRoot}` };
     let entries: string[];
     try {
@@ -208,10 +214,7 @@ export function runDoctor(options: DoctorOptions): DoctorReport {
       }
     }
     if (refused) {
-      const real = physical(skillRoot);
-      const maru = maruRow(host, skillRoot, real, env);
-      if (maru) add({ id: `root:${host}`, level: "warn", message: `maru_root: ${maru.reason}`, next: maru.next });
-      else add({ id: `root:${host}`, level: "warn", message: `${skillRoot} is reached through a link (${refused}); askill links skills only at the physical path`, next: `Point ${host}'s skill root at ${shellQuote(real)}, then run askill doctor` });
+      add({ id: `root:${host}`, level: "warn", message: `${skillRoot} is reached through a link (${refused}); askill links skills only at the physical path`, next: `Point ${host}'s skill root at ${shellQuote(real)}, then run askill doctor` });
     } else {
       add(resolved);
     }
