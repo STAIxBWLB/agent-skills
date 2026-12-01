@@ -7,6 +7,7 @@ All notable changes to Agent Skills and the historical skill bundle are document
 ### Added
 
 - Support Kimi Code (`kimi`), Jcode (`jcode`) and Antigravity (`agy`) user skill roots through an exact `@staix/agent-hosts` `0.5.0` pin.
+- Report each host's resolved user skill root in `askill doctor` and the acon Overview checks.
 
 ### Fixed
 
