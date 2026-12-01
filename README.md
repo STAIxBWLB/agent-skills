@@ -57,6 +57,8 @@ The check runs TypeScript, unit tests, `make skills-verify` and a clean installa
 
 After the PR merges and Check succeeds on the release commit, the operator pushes the matching `vX.Y.Z` tag. The tag workflow verifies main ancestry, the package version, release notes and the Check result on that commit. It tests the packed tarball before publishing it to npm through OIDC trusted publishing. Before pushing the first tag, the operator completes the npm bootstrap, configures the `npm-production` GitHub environment and the npm trusted publisher for `release.yml`, and sets the repository variable `NPM_PUBLISH_ENABLED` to `true`. The publish job is disabled until that variable is enabled.
 
+After npm publication succeeds, the workflow creates or updates the GitHub release with the version's changelog notes, the validated tarball and its SHA-256 checksum. Stable releases are marked Latest. Prereleases use npm's `next` dist-tag and are marked prerelease on GitHub.
+
 ### Legacy channel retirement
 
 The final [skills-channel revision](https://github.com/STAIxBWLB/agent-skills/releases/tag/skills-channel) remains published and untouched for Maru builds that read it. Future releases go to npm. The historical bundle version tags and releases remain available.

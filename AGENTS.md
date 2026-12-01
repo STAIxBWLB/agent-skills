@@ -74,8 +74,8 @@ Run `bun run check` from the repository root before every PR. It includes
 `skills-verify ok: <N> skills, <M> tracked files`,
 `npm-pack-json self-test ok`, then
 `check-vmem-tools: ok (vmem <version>, <N> tools, <M> bundle files)`, then
-`release-prepare self-test ok` and
-`release-tag-check self-test ok`, and exits zero; private-reference and
+`release-prepare self-test ok`,
+`release-tag-check self-test ok` and `release-notes self-test ok`. It exits zero; private-reference and
 host-compat warnings print to stderr and do not change the exit code; a rule
 promoted to `fail` does.
 A `vmem_*` name that the snapshot does not list is a failure: fix the skill
