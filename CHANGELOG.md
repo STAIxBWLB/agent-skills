@@ -4,6 +4,13 @@ All notable changes to Agent Skills and the historical skill bundle are document
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-01
+
+### Changed
+
+- The tag release workflow creates or updates the GitHub release after npm publication, with the version's changelog notes, the validated tarball and its SHA-256 checksum. Stable releases are marked Latest, and prereleases go to the npm `next` dist-tag (#190).
+- Release failure messages name the next step (#191).
+
 ## [0.1.0] - 2026-12-01
 
 ### Added
