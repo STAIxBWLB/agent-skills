@@ -22,6 +22,16 @@ askill stores its state in `$AGENTHUB_HOME/skills/` (default `~/.agenthub/skills
 - `askill doctor` checks the skills home, receipts, sources and shared helper environment. It exits with status 1 when a check fails.
 - `askill help <command>` lists command flags.
 
+### Additional host targets
+
+askill pins `@staix/agent-hosts` to `0.5.0` for three additional user skill roots. Both the individual host targets and `askill setup all` support them.
+
+| Target | Default user skill root | Override |
+| --- | --- | --- |
+| `kimi` | `~/.kimi-code/skills` | `$KIMI_CODE_HOME/skills` with an absolute `KIMI_CODE_HOME` |
+| `jcode` | `~/.jcode/skills` | `$JCODE_HOME/skills` |
+| `agy` | `~/.gemini/antigravity-cli/skills` | Uses the default |
+
 ## acon console
 
 Run `askill setup console` to preview registration of the `@staix/agent-skills/ui-plugin` plugin in acon. Add `--apply` to register it or use `--undo` to remove the registration. The default manifest is `$AGENTHUB_HOME/console/plugins/askill.json`. Use `--root <abs>` to register a specific package installation as `askill@<version>.json`.

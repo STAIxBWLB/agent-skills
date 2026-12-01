@@ -24,7 +24,7 @@
     "check": "tsc --noEmit && bun test && make skills-verify && bun scripts/package-smoke.ts"
   },
   "dependencies": {
-    "@staix/agent-hosts": "^0.3.0",
+    "@staix/agent-hosts": "0.5.0",
     "@staix/cli-output": "^0.1.4"
   },
   "repository": {

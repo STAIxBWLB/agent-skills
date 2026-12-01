@@ -170,7 +170,7 @@ export function runDoctor(options: DoctorOptions): DoctorReport {
   const markers: string[] = [];
   let roots: ReturnType<typeof resolveSkillRoots> = { roots: {}, redirects: [], refusals: [] };
   try {
-    roots = resolveSkillRoots({ env, home: userHome(env), hosts: skillHosts() });
+    roots = resolveSkillRoots({ env, home: userHome(env), hosts: skillHosts(), scopes: ["user"] });
   } catch (error) {
     add({ id: "roots", level: "fail", message: `host skill roots cannot be resolved: ${(error as Error).message}` });
   }
@@ -180,9 +180,13 @@ export function runDoctor(options: DoctorOptions): DoctorReport {
   for (const [host, list] of Object.entries(roots.roots) as [SkillHostId, string[]][]) {
     const skillRoot = list[0];
     if (!skillRoot) continue;
+    const resolved: DoctorCheck = { id: `root:${host}`, level: "ok", message: `user skill root ${skillRoot}` };
     let entries: string[];
     try {
-      if (!existsSync(skillRoot)) continue;
+      if (!existsSync(skillRoot)) {
+        add(resolved);
+        continue;
+      }
       entries = readdirSync(skillRoot);
     } catch (error) {
       add({ id: `root:${host}`, level: "warn", message: `${skillRoot} cannot be read: ${(error as Error).message}`, next: `Restore read access to ${shellQuote(skillRoot)}, then run askill doctor` });
@@ -208,6 +212,8 @@ export function runDoctor(options: DoctorOptions): DoctorReport {
       const maru = maruRow(host, skillRoot, real, env);
       if (maru) add({ id: `root:${host}`, level: "warn", message: `maru_root: ${maru.reason}`, next: maru.next });
       else add({ id: `root:${host}`, level: "warn", message: `${skillRoot} is reached through a link (${refused}); askill links skills only at the physical path`, next: `Point ${host}'s skill root at ${shellQuote(real)}, then run askill doctor` });
+    } else {
+      add(resolved);
     }
   }
   if (markers.length) add({ id: "markers", level: "ok", message: `tool-owned skills left untouched: ${markers.join(", ")}` });

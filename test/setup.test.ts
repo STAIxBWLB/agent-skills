@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import { activeCatalog, addSource, applySetup, AskillError, planSetup, undoSetup } from "../src/index.ts";
+import { activeCatalog, addSource, applySetup, AskillError, planSetup, selectHosts, undoSetup } from "../src/index.ts";
 import { EntryRefusal } from "@staix/agent-hosts";
 import { setupWrites } from "../src/setup.ts";
 import { bin, repoRoot, sandbox, treeSnapshot, writeSkill, type Sandbox } from "./helpers.ts";
@@ -85,18 +85,50 @@ describe("askill setup", () => {
     expect(row.code).toBe("duplicate_source");
   });
 
-  test("unsupported hosts and the console target are refused", () => {
-    for (const host of ["kimi", "jcode", "agy"]) {
-      const r = box.run("setup", host, "--json");
-      expect(r.code).toBe(1);
-      expect(JSON.parse(r.err).code).toBe("unsupported_host");
-    }
+  test.each([
+    ["kimi", ".kimi-code/skills"],
+    ["jcode", ".jcode/skills"],
+    ["agy", ".gemini/antigravity-cli/skills"],
+  ] as const)("%s resolves, installs and undoes its user skill link", (host, suffix) => {
+    expect(selectHosts(host)).toEqual([host]);
+    expect(selectHosts("all")).toContain(host);
+    const root = join(box.home, suffix);
+    const preview = box.run("setup", host, "--skills", "yunmun", "--json");
+    expect(preview.code).toBe(0);
+    expect(JSON.parse(preview.out).rows).toMatchObject([{ host, root, change: "add" }]);
+    expect(existsSync(root)).toBe(false);
+    expect(box.run("setup", host, "--skills", "yunmun", "--apply").code).toBe(0);
+    const link = join(root, "yunmun");
+    expect(lstatSync(link).isSymbolicLink()).toBe(true);
+    expect(box.run("setup", host, "--skills", "yunmun", "--undo").code).toBe(0);
+    expect(existsSync(link)).toBe(false);
+  });
+
+  test.each([["kimi", "KIMI_CODE_HOME"], ["jcode", "JCODE_HOME"]] as const)(
+    "%s resolves its configured user root", (host, variable) => {
+      const config = join(box.base, `${host} config`);
+      box.env[variable] = config;
+      const preview = box.run("setup", host, "--skills", "yunmun", "--json");
+      expect(preview.code).toBe(0);
+      expect(JSON.parse(preview.out).rows).toMatchObject([{ host, root: join(config, "skills"), change: "add" }]);
+    },
+  );
+
+  test("Kimi rejects an absolute override with leading whitespace", () => {
+    box.env.KIMI_CODE_HOME = " /abs";
+    const preview = box.run("setup", "kimi", "--skills", "yunmun", "--json");
+    expect(JSON.parse(preview.out).rows).toMatchObject([{
+      host: "kimi", change: "refused", code: "relative-override", reason: expect.stringContaining("KIMI_CODE_HOME"),
+    }]);
+  });
+
+  test("unknown hosts are refused", () => {
     expect(box.run("setup", "nope", "--json").code).toBe(2);
   });
 
   test("CLI: all hosts preview, --root, --apply then --undo", () => {
     const preview = JSON.parse(box.run("setup", "all", "--skills", "yunmun", "--json").out);
-    expect(new Set(preview.rows.map((row: { host: string }) => row.host))).toEqual(new Set(["claude", "codex", "pi", "qwen", "opencode", "gemini"]));
+    expect(new Set(preview.rows.map((row: { host: string }) => row.host))).toEqual(new Set(["claude", "codex", "pi", "qwen", "opencode", "gemini", "kimi", "jcode", "agy"]));
     expect(existsSync(box.hub)).toBe(false);
 
     const custom = join(box.base, "custom-root");

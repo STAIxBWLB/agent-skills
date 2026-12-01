@@ -9,20 +9,17 @@ import type { CatalogSkill } from "./catalog.ts";
 import { AskillError, checkState, ensureHome, homePaths, insideMaru, physical, shellQuote, swapSymlink, userHome, withStateWrite, writeAtomic, type Env } from "./home.ts";
 import { missingSkill, type ActiveCatalog } from "./sources.ts";
 
-/** Hosts askill knows of that @staix/agent-hosts does not list in SKILL_HOSTS yet. */
-export const UNSUPPORTED_HOSTS = ["kimi", "jcode", "agy"] as const;
+/** Compatibility export. Supported targets come from SKILL_HOSTS. */
+export const UNSUPPORTED_HOSTS: readonly string[] = [];
 
 const SKILL_NAME = /^(?:[A-Za-z0-9][A-Za-z0-9._-]{0,127}|\.system)$/;
 
 export const skillHosts = (): SkillHostId[] => Object.keys(SKILL_HOSTS) as SkillHostId[];
 
-/** Expand `<host|all>` to SKILL_HOSTS ids; refuse a known host agent-hosts does not support. */
+/** Expand `<host|all>` to SKILL_HOSTS ids. */
 export function selectHosts(target: string): SkillHostId[] {
   if (target === "all") return skillHosts();
   if (Object.hasOwn(SKILL_HOSTS, target)) return [target as SkillHostId];
-  if ((UNSUPPORTED_HOSTS as readonly string[]).includes(target)) {
-    throw new AskillError("unsupported_host", `@staix/agent-hosts has no skill root for "${target}" yet; use one of ${skillHosts().join(", ")}`);
-  }
   throw new AskillError("usage", `Unknown host "${target}"; use one of ${[...skillHosts(), "all", "console"].join(", ")}`);
 }
 
@@ -103,7 +100,7 @@ function hostRoots(hosts: SkillHostId[], env: Env, home: string, root?: string) 
     add(hosts[0]!, root);
     return { roots, refused };
   }
-  const resolved = resolveSkillRoots({ env, home: userHome(env), hosts });
+  const resolved = resolveSkillRoots({ env, home: userHome(env), hosts, scopes: ["user"] });
   for (const host of hosts) {
     const first = resolved.roots[host]?.[0];
     if (first) add(host, first);
