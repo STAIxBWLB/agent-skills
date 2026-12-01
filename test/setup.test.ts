@@ -117,6 +117,7 @@ describe("askill setup", () => {
   test("Kimi rejects an absolute override with leading whitespace", () => {
     box.env.KIMI_CODE_HOME = " /abs";
     const preview = box.run("setup", "kimi", "--skills", "yunmun", "--json");
+    expect(preview.code).toBe(0);
     expect(JSON.parse(preview.out).rows).toMatchObject([{
       host: "kimi", change: "refused", code: "relative-override", reason: expect.stringContaining("KIMI_CODE_HOME"),
     }]);
