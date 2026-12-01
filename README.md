@@ -24,7 +24,7 @@ askill stores its state in `$AGENTHUB_HOME/skills/` (default `~/.agenthub/skills
 
 ### Additional host targets
 
-askill pins `@staix/agent-hosts` to `0.5.0` for three additional user skill roots. Both the individual host targets and `askill setup all` support them.
+askill pins `@staix/agent-hosts` to `0.6.0`. Use an individual host target or `askill setup all` for the user skill roots below.
 
 | Target | Default user skill root | Override |
 | --- | --- | --- |
