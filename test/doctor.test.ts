@@ -25,6 +25,17 @@ describe("askill doctor", () => {
     expect(existsSync(box.hub)).toBe(false);
   });
 
+  test("doctor lists Kimi, Jcode and Antigravity user roots", () => {
+    const result = box.run("doctor", "--json");
+    expect(result.code).toBe(0);
+    const checks = JSON.parse(result.out).checks;
+    for (const [host, suffix] of [
+      ["kimi", ".kimi-code/skills"], ["jcode", ".jcode/skills"], ["agy", ".gemini/antigravity-cli/skills"],
+    ] as const) {
+      expect(checks).toContainEqual({ id: `root:${host}`, level: "ok", message: `user skill root ${join(box.home, suffix)}` });
+    }
+  });
+
   test("vmem floor from manifest.json requires", () => {
     expect(meetsFloor("0.8.0", ">=0.8.0")).toBe(true);
     expect(meetsFloor("0.10.1", ">=0.8.0")).toBe(true);
