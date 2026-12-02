@@ -8,7 +8,12 @@ only as an arev record for the current full `headRefOid` against the current
 base; PR body text, bot output, GitHub approvals, and reviews by other tools are
 not review evidence. A record for an older head or base is stale.
 
-1. `arev gate` measures the base against `origin/HEAD`. Run
+1. Classify the PR with the lifecycle rule (Full unless it clearly allows
+   Light). Full requires a linked issue and `REVIEW.md`; missing either blocks
+   the gate, and a record `arev show` marks light does not count for Full. A
+   Light PR without `REVIEW.md` takes the direct path below and records with
+   `arev record <report.json> --implementer <id> --light`.
+   `arev gate` measures the base against `origin/HEAD`. Run
    `git remote set-head origin --auto`, refresh the base with
    `git fetch origin +refs/heads/<baseRefName>:refs/remotes/origin/<baseRefName>`,
    and confirm `git rev-parse origin/HEAD` equals `baseRefOid`; otherwise stop
@@ -16,11 +21,7 @@ not review evidence. A record for an older head or base is stale.
    `git fetch origin refs/pull/<n>/head`, and confirm `FETCH_HEAD` equals
    `headRefOid`. Run `arev gate --pr <n> --head <headRefOid> --json` from the
    repository's main checkout. If it passes, go to the receipt.
-2. Classify the PR with the lifecycle rule (Full unless it clearly allows
-   Light). A Full PR in a repository without `REVIEW.md` blocks the gate. A
-   Light PR without `REVIEW.md` takes the direct path below and records with
-   `arev record <report.json> --implementer <id> --light`.
-   If the gate reports no record or a stale base for this head, note the current
+2. If the gate reports no record or a stale base for this head, note the current
    record id from `arev show`, then review it as part of
    `/merge-deploy` or `/merge-deploy merge`:
    `arev run --pr <n> --implementer <implementing AI>`, adding
@@ -43,7 +44,9 @@ not review evidence. A record for an older head or base is stale.
 
 `/merge-deploy check` and `/merge-deploy --dry-run` run only
 `arev show --pr <n> --head <headRefOid>`, report the gate as unevaluated, and
-list a missing record or an open blocking finding as a blocker. They do not run
+list a missing record, an open blocking finding, or a recorded merge base that
+differs from `git merge-base <baseRefOid> <headRefOid>` as a blocker (freshness
+unverified when those commits are not local). They do not run
 `arev gate`, which appends an evaluation to the arev ledger, and they do not
 start a review.
 
