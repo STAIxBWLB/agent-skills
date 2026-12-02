@@ -4,6 +4,10 @@ All notable changes to Agent Skills and the historical skill bundle are document
 
 ## [Unreleased]
 
+### Changed
+
+- `merge-deploy` gates on an arev review (`arev gate`, `arev run`, `arev resolve`) instead of an Open Code Review delegation review (#204).
+
 ## [0.2.1] - 2026-12-02
 
 ### Changed
