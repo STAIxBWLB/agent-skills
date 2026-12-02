@@ -139,8 +139,11 @@ jobs:
           fi
           name=$(jq -er '.name' package.json)
           version=$(jq -er '.version' package.json)
-          tar -xOf "$dir/package.tgz" package/package.json |
-            jq -e --arg name "$name" --arg version "$version" '.name == $name and .version == $version' > /dev/null
+          if ! tar -xOf "$dir/package.tgz" package/package.json |
+            jq -e --arg name "$name" --arg version "$version" '.name == $name and .version == $version' > /dev/null; then
+            echo "Archive package.tgz does not contain the expected package $name version $version. Rerun validation for this tag to rebuild the artifact from the tagged commit, then rerun the release." >&2
+            exit 1
+          fi
           digest=${checksum%% *}
           node scripts/release-tag-check.mjs --notes "$digest" > "$dir/release-notes.md"
           archive="staix-agent-skills-$version.tgz"
