@@ -17,11 +17,13 @@ not review evidence. A record for an older head or base is stale.
    `git fetch origin refs/pull/<n>/head`, and confirm `FETCH_HEAD` equals
    `headRefOid`. Run `arev gate --pr <n> --head <headRefOid> --json` from the
    repository's main checkout. If it passes, go to the receipt.
-2. If the gate reports no record for this head, review it as part of
+2. If the gate reports no record or a stale base for this head, review it as part of
    `/merge-deploy` or `/merge-deploy merge`:
    `arev run --pr <n> --implementer <implementing AI>`, adding
    `--host <claude|codex|kimi>` when `--reviewer` was given. A failed or
-   quota-limited run is not a pass: rerun on the host
+   quota-limited run is not a pass. First check
+   `arev show --pr <n> --head <headRefOid>`: if a record for this head landed,
+   keep it and report the failure separately. Otherwise rerun on the host
    `arev host --pr <n> --implementer <id> --unavailable <host>` picks, repeating
    `--unavailable` for every host that has failed.
    If every host fails, record directly: `arev packet --pr <n> --out <dir>`,
@@ -36,9 +38,10 @@ not review evidence. A record for an older head or base is stale.
    during the review, restart from step 1.
 
 `/merge-deploy check` and `/merge-deploy --dry-run` run only
-`arev show --pr <n> --head <headRefOid>` and report a missing record or open
-finding as a blocker. They do not run `arev gate`, which appends an evaluation
-to the arev ledger, and they do not start a review.
+`arev show --pr <n> --head <headRefOid>`, report the gate as unevaluated, and
+list a missing record or an open blocking finding as a blocker. They do not run
+`arev gate`, which appends an evaluation to the arev ledger, and they do not
+start a review.
 
 Block merge while the gate does not pass: a missing or stale record, an open
 blocking finding, or an unsettled finding the gate names. Review completion
