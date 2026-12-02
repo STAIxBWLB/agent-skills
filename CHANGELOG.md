@@ -4,6 +4,8 @@ All notable changes to Agent Skills and the historical skill bundle are document
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-02
+
 ### Changed
 
 - Pin `@staix/agent-hosts` to `0.6.0`. This update changes only MCP entry undo and leaves askill behavior unchanged.
