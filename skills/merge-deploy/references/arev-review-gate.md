@@ -8,22 +8,26 @@ only as an arev record for the current full `headRefOid` against the current
 base; PR body text, bot output, GitHub approvals, and reviews by other tools are
 not review evidence. A record for an older head or base is stale.
 
-1. `arev gate` measures the base against the origin default branch. If
-   `baseRefName` is not the default branch, stop and report that the gate cannot
-   evaluate this PR. Otherwise read `headRefOid` and `baseRefOid`, refresh the
-   base with
+1. `arev gate` measures the base against `origin/HEAD`. Run
+   `git remote set-head origin --auto`, refresh the base with
    `git fetch origin +refs/heads/<baseRefName>:refs/remotes/origin/<baseRefName>`,
-   confirm it equals `baseRefOid`, fetch the head with
+   and confirm `git rev-parse origin/HEAD` equals `baseRefOid`; otherwise stop
+   and report that the gate cannot evaluate this PR. Fetch the head with
    `git fetch origin refs/pull/<n>/head`, and confirm `FETCH_HEAD` equals
    `headRefOid`. Run `arev gate --pr <n> --head <headRefOid> --json` from the
    repository's main checkout. If it passes, go to the receipt.
-2. If the gate reports no record or a stale base for this head, review it as part of
+2. Classify the PR with the lifecycle rule (Full unless it clearly allows
+   Light). A Full PR in a repository without `REVIEW.md` blocks the gate. A
+   Light PR without `REVIEW.md` takes the direct path below and records with
+   `arev record <report.json> --implementer <id> --light`.
+   If the gate reports no record or a stale base for this head, note the current
+   record id from `arev show`, then review it as part of
    `/merge-deploy` or `/merge-deploy merge`:
    `arev run --pr <n> --implementer <implementing AI>`, adding
    `--host <claude|codex|kimi>` when `--reviewer` was given. A failed or
    quota-limited run is not a pass. First check
-   `arev show --pr <n> --head <headRefOid>`: if a record for this head landed,
-   keep it and report the failure separately. Otherwise rerun on the host
+   `arev show --pr <n> --head <headRefOid>`: if a new record id for this head and
+   the current merge base landed, keep it and report the failure separately. Otherwise rerun on the host
    `arev host --pr <n> --implementer <id> --unavailable <host>` picks, repeating
    `--unavailable` for every host that has failed.
    If every host fails, record directly: `arev packet --pr <n> --out <dir>`,
