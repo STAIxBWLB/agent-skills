@@ -1,10 +1,10 @@
-# arev review gate
+# AREV review gate
 
-Apply this file at stage 1 when `ssot.development_lifecycle` requires an arev
+Apply this file at stage 1 when `ssot.development_lifecycle` requires an AREV
 review. It extends the thread/CI gate in SKILL.md.
 
 `arev gate` decides whether the PR's current head is reviewed. A review counts
-only as an arev record for the current full `headRefOid` against the current
+only as an AREV record for the current full `headRefOid` against the current
 base; PR body text, bot output, GitHub approvals, and reviews by other tools are
 not review evidence. A record for an older head or base is stale.
 
@@ -33,7 +33,7 @@ not review evidence. A record for an older head or base is stale.
    `--unavailable` for every host that has failed.
    If every host fails, record directly: `arev packet --pr <n> --out <dir>`,
    have a separate read-only context review `<dir>/brief.md`, then
-   `arev record <report.json> --implementer <id>`. If arev itself cannot run,
+   `arev record <report.json> --implementer <id>`. If AREV itself cannot run,
    stop; the gate has not passed.
 3. Check each finding against the issue, PR evidence, and code, then settle it
    with `arev resolve <id> --pr <n> --head <headRefOid> --as fixed|false_positive --evidence <file:line|URL>`.
@@ -47,7 +47,7 @@ not review evidence. A record for an older head or base is stale.
 list a missing record, an open blocking finding, or a recorded merge base that
 differs from `git merge-base <baseRefOid> <headRefOid>` as a blocker (freshness
 unverified when those commits are not local). They do not run
-`arev gate`, which appends an evaluation to the arev ledger, and they do not
+`arev gate`, which appends an evaluation to the AREV ledger, and they do not
 start a review.
 
 Block merge while the gate does not pass: a missing or stale record, an open
@@ -61,10 +61,10 @@ Add this block under the PR table in the Merge Deploy Report:
 ```markdown
 Review receipt for #<n>:
 - Requirement: <required by discovered lifecycle rule, or not applicable>
-- arev: <version>; host: <claude/codex/kimi>; record: <id>; implementer: <id>
+- AREV: <version>; host: <claude/codex/kimi>; record: <id>; implementer: <id>
 - Head SHA: <full 40-character SHA>; base SHA: <full 40-character SHA>
 - Coverage: <reviewed> of <units> units; <skipped> skipped with reasons
 - Findings: <fixed / false_positive with evidence / owner-accepted with
   rationale / open, with location>
-- Gate: <arev gate result and any open conditions>
+- Gate: <`arev gate` result and any open conditions>
 ```

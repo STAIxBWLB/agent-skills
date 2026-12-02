@@ -34,7 +34,7 @@ belongs to, and follow the parent chain upward only to record pointer commits.
 
 Without a workspace config, gate, merge, and deploy still run against
 `SHIP_ROOT` alone, and pointer propagation is skipped with a note in the report.
-Apply the arev review gate only when the discovered lifecycle rule requires it;
+Apply the AREV review gate only when the discovered lifecycle rule requires it;
 otherwise keep the existing thread/CI gate and follow the repo's own review
 policy.
 
@@ -66,7 +66,7 @@ gh pr view <n> --json number,title,author,headRefOid,baseRefOid,baseRefName,isDr
 gh pr view <n> --comments
 ```
 
-When `ssot.development_lifecycle` requires an arev review, read
+When `ssot.development_lifecycle` requires an AREV review, read
 `references/arev-review-gate.md` before deciding the gate and apply it.
 
 When this run will deploy a repository with a web surface, read
@@ -87,7 +87,7 @@ query($owner:String!,$repo:String!,$pr:Int!,$cursor:String){
 
 Block the merge on any of:
 
-- when the lifecycle rule requires arev: an `arev gate` that does not pass for
+- when the lifecycle rule requires AREV: an `arev gate` that does not pass for
   the current head and base
 - a review thread with `isResolved: false`
 - `reviewDecision` of `CHANGES_REQUESTED`
@@ -110,7 +110,7 @@ default branch is ahead of its own origin: merging into that state strands
 unpushed local work. Report the branch and the ahead count instead.
 
 Immediately before merging, read `headRefOid` and `baseRefOid` again. Both must
-match the SHAs used for the gate; otherwise restart it. When arev is required,
+match the SHAs used for the gate; otherwise restart it. When AREV is required,
 its record must cover these same SHAs. Pin the merge itself to the gated head
 so a push between this read and the merge is rejected by GitHub.
 
@@ -229,7 +229,7 @@ SHIP_ROOT: <path>  (<owner>/<repo>)
 | #<n> <title> | passed | squash | <merge-commit> |
 | #<n> <title> | blocked: 2 unresolved threads | - | stopped |
 
-<review receipt from references/arev-review-gate.md; `Review receipt for #<n>: not applicable` when arev is not required>
+<review receipt from references/arev-review-gate.md; `Review receipt for #<n>: not applicable` when AREV is not required>
 
 | Pointer | Commit | Result |
 |---------|--------|--------|
@@ -257,7 +257,7 @@ Merged: 0  Blocked: 0  Deployed: 0  Errors: 0
 
 Blocked gates list each blocker with its thread or check URL underneath the
 table. In `--dry-run`, print the same tables with a planned action per row and
-write nothing. When the discovered lifecycle does not require arev, mark the
+write nothing. When the discovered lifecycle does not require AREV, mark the
 review receipt `not applicable` and omit its remaining fields.
 
 ## Safety Defaults

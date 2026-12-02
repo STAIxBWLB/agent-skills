@@ -4,14 +4,14 @@ SKILL.md is the instruction source for this skill. This file is background for m
 
 ## Review policy scope
 
-The arev review gate in `references/arev-review-gate.md` applies only when the
+The AREV review gate in `references/arev-review-gate.md` applies only when the
 discovered lifecycle rule requires it. This portable skill does not impose one
 workspace's review policy on repositories that do not ask for it.
 
 ## Why the review receipt carries both SHAs
 
 GitHub's `commit_id` on a pull-request review proves only which head the
-reviewer saw, not the base. An arev record binds both, and `arev gate` compares
+reviewer saw, not the base. An AREV record binds both, and `arev gate` compares
 the recorded base with the merge base the branch has now.
 
 ## Pointer propagation
