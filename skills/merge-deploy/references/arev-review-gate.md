@@ -92,7 +92,9 @@ Add this block under the PR table in the Merge Deploy Report. Fill it from
 and also serves check mode; a direct record names its reviewer there, and a
 field the export lacks reads `not recorded`. With no record (per `arev show`),
 skip the export and fill the PR SHAs, `missing` for the record, and the gate as
-failed or unevaluated.
+failed or unevaluated. When `arev show` or the export refuses because the head
+is not local, fill the PR SHAs, mark the record `unverified`, and note that
+`/merge-deploy` fetches the commits.
 
 ```markdown
 Review receipt for #<n>:

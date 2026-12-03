@@ -111,7 +111,7 @@ unpushed local work. Report the branch and the ahead count instead.
 
 Immediately before merging, read `headRefOid` and `baseRefOid` again. Both must
 match the SHAs used for the gate; otherwise restart it. When AREV is required,
-its record must cover these same SHAs. Pin the merge itself to the gated head
+its record must cover this head and the merge base the gate validated. Pin the merge itself to the gated head
 so a push between this read and the merge is rejected by GitHub.
 
 ```bash
