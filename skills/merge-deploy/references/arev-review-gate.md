@@ -16,7 +16,9 @@ record for an older head or merge base is stale.
    head. Full requires a linked issue and `REVIEW.md`; missing either blocks
    the gate, and a record `arev show` marks light does not count for Full. A
    Light PR without `REVIEW.md` skips `arev run` and takes the direct path in
-   step 2, recording with `arev record <report.json> --implementer <id> --light`.
+   step 2, whose reviewer runs bugs, security, and contract-compliance passes
+   under the repository's local instructions, recording with
+   `arev record <report.json> --implementer <id> --light`.
    AREV 0.13.0 or newer is required. AREV reads the PR from the GitHub
    repository `origin` names; confirm `gh repo view --json nameWithOwner`
    names the same repository, otherwise stop: the review evidence belongs to
@@ -34,8 +36,10 @@ record for an older head or merge base is stale.
    `call` is not ok, it is light on a Full PR, or its `mergeBase` differs from
    `git merge-base <baseRefOid> <headRefOid>`. Otherwise run
    `arev gate --pr <n> --head <headRefOid> --json`. If it passes, go to the
-   receipt; if it fails or refuses over the merge base or a missing ref, the
-   record is stale (step 2); any other failure goes to step 3.
+   receipt. A failure that names only findings or their evidence goes to step
+   3; any other failure or refusal (merge base, missing ref, record
+   eligibility such as a missing implementer or a same-family reviewer) makes
+   the record unusable (step 2).
 2. For a missing, failed, light-on-Full, or stale record, note the current
    record id from `arev show`, then review it as part of
    `/merge-deploy` or `/merge-deploy merge`. AREV runs Kimi without a
@@ -67,7 +71,8 @@ record for an older head or merge base is stale.
 `/merge-deploy check` and `/merge-deploy --dry-run` run only
 `arev show --pr <n> --head <headRefOid>`, report the gate as unevaluated, and
 list a missing record, a record whose `call` is not ok, a light record on a
-Full PR, an open blocking finding, a finding at any severity in
+Full PR, a Full PR without a linked issue or merge-base `REVIEW.md` (unverified
+when the merge base is not local), an open blocking finding, a finding at any severity in
 `needs_evidence` or `evidence_attached`, or a recorded merge base that
 differs from `git merge-base <baseRefOid> <headRefOid>` as a blocker (freshness
 unverified when those commits are not local). They do not fetch: when
