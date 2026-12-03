@@ -13,11 +13,13 @@ not review evidence. A record for an older head or base is stale.
    the gate, and a record `arev show` marks light does not count for Full. A
    Light PR without `REVIEW.md` takes the direct path below and records with
    `arev record <report.json> --implementer <id> --light`.
-   `arev gate` measures the base against `origin/HEAD`. Run
-   `git remote set-head origin --auto`, refresh the base with
-   `git fetch origin +refs/heads/<baseRefName>:refs/remotes/origin/<baseRefName>`,
-   and confirm `git rev-parse origin/HEAD` equals `baseRefOid`; otherwise stop
-   and report that the gate cannot evaluate this PR. Fetch the head with
+   AREV 0.13.0 or newer is required: `arev gate` measures the merge base
+   against `origin/<baseRefName>`, the target its PR record names. Refresh it
+   with `git fetch origin +refs/heads/<baseRefName>:refs/remotes/origin/<baseRefName>`
+   and confirm `git rev-parse origin/<baseRefName>` equals `baseRefOid`.
+   Records from older AREV versions measure against `origin/HEAD`; when
+   `baseRefName` is not the default branch and the record may predate 0.13.0,
+   treat it as stale and go to step 2. Fetch the head with
    `git fetch origin refs/pull/<n>/head`, and confirm `FETCH_HEAD` equals
    `headRefOid`. Run `arev gate --pr <n> --head <headRefOid> --json` from the
    repository's main checkout. If it passes, go to the receipt.
