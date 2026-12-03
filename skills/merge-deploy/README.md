@@ -2,17 +2,17 @@ SKILL.md is the instruction source for this skill. This file is background for m
 
 # Merge Deploy background
 
-## OCR policy scope
+## Review policy scope
 
-The OCR review gate in `references/ocr-review-gate.md` applies only when the
+The AREV review gate in `references/arev-review-gate.md` applies only when the
 discovered lifecycle rule requires it. This portable skill does not impose one
-workspace's OCR policy on repositories that do not ask for it.
+workspace's review policy on repositories that do not ask for it.
 
 ## Why the review receipt carries both SHAs
 
 GitHub's `commit_id` on a pull-request review proves only which head the
-reviewer saw. It cannot prove which base the reviewer used, so the gate also
-compares the head and base SHAs written in the review report.
+reviewer saw, not the base. An AREV record binds both, and `arev gate` compares
+the recorded base with the merge base the branch has now.
 
 ## Pointer propagation
 

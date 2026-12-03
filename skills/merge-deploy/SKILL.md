@@ -34,7 +34,7 @@ belongs to, and follow the parent chain upward only to record pointer commits.
 
 Without a workspace config, gate, merge, and deploy still run against
 `SHIP_ROOT` alone, and pointer propagation is skipped with a note in the report.
-Apply the OCR review gate only when the discovered lifecycle rule requires it;
+Apply the AREV review gate only when the discovered lifecycle rule requires it;
 otherwise keep the existing thread/CI gate and follow the repo's own review
 policy.
 
@@ -48,7 +48,7 @@ policy.
 /merge-deploy <pr-number>    # scope to one pull request
 /merge-deploy --all          # every mergeable open PR, oldest first
 /merge-deploy --dry-run      # print the plan, touch nothing
-/merge-deploy <pr-number> --reviewer <claude|codex|kimi>  # select the review host
+/merge-deploy <pr-number> --reviewer <claude|codex>  # select the review host
 ```
 
 With no PR number and no `--all`, resolve the PR from the current branch, and
@@ -66,8 +66,8 @@ gh pr view <n> --json number,title,author,headRefOid,baseRefOid,baseRefName,isDr
 gh pr view <n> --comments
 ```
 
-When `ssot.development_lifecycle` requires OCR review, read
-`references/ocr-review-gate.md` before deciding the gate and apply it.
+When `ssot.development_lifecycle` requires an AREV review, read
+`references/arev-review-gate.md` before deciding the gate and apply it.
 
 When this run will deploy a repository with a web surface, read
 `references/canary.md` before merging and capture its baseline.
@@ -87,11 +87,8 @@ query($owner:String!,$repo:String!,$pr:Int!,$cursor:String){
 
 Block the merge on any of:
 
-- when the lifecycle rule requires OCR: a missing, incomplete, or stale
-  current-head-and-base delegation review
-- when the lifecycle rule requires OCR: a confirmed important finding that
-  remains unfixed and lacks the owner's explicit risk acceptance with recorded
-  rationale, or a material candidate without evidence-based disposition
+- when the lifecycle rule requires AREV: an `arev gate` that does not pass for
+  the current head and base
 - a review thread with `isResolved: false`
 - `reviewDecision` of `CHANGES_REQUESTED`
 - `isDraft: true`
@@ -113,9 +110,14 @@ default branch is ahead of its own origin: merging into that state strands
 unpushed local work. Report the branch and the ahead count instead.
 
 Immediately before merging, read `headRefOid` and `baseRefOid` again. Both must
-match the SHAs used for the gate; otherwise restart it. When OCR is required,
-the review must cover these same SHAs. Pin the merge itself to the gated head
-so a push between this read and the merge is rejected by GitHub.
+match the SHAs used for the gate; otherwise restart it. When AREV is required,
+run `arev gate --pr <n> --head <gated-head-sha> --json` again here: it must pass
+with the record id and merge base stage 1 accepted, or a newer record landed
+and stage 1 restarts. Pin the merge itself to the gated head so a push between
+this read and the merge is rejected by GitHub. The pin covers only the head: a
+base push in that window can still move the merge base, so prefer the
+repository's merge queue or required base checks where it has them, and name
+the window in the report otherwise.
 
 ```bash
 gh pr merge <n> --squash --delete-branch --match-head-commit <gated-head-sha>
@@ -232,7 +234,7 @@ SHIP_ROOT: <path>  (<owner>/<repo>)
 | #<n> <title> | passed | squash | <merge-commit> |
 | #<n> <title> | blocked: 2 unresolved threads | - | stopped |
 
-<review receipt from references/ocr-review-gate.md; `Review receipt for #<n>: not applicable` when OCR is not required>
+<review receipt from references/arev-review-gate.md; `Review receipt for #<n>: not applicable` when AREV is not required>
 
 | Pointer | Commit | Result |
 |---------|--------|--------|
@@ -260,7 +262,7 @@ Merged: 0  Blocked: 0  Deployed: 0  Errors: 0
 
 Blocked gates list each blocker with its thread or check URL underneath the
 table. In `--dry-run`, print the same tables with a planned action per row and
-write nothing. When the discovered lifecycle does not require OCR, mark the
+write nothing. When the discovered lifecycle does not require AREV, mark the
 review receipt `not applicable` and omit its remaining fields.
 
 ## Safety Defaults
