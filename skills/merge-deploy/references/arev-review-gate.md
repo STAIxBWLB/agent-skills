@@ -19,7 +19,7 @@ record for an older head or merge base is stale.
    step 2, whose reviewer runs bugs, security, and contract-compliance passes
    under the repository's local instructions, recording with
    `arev record <report.json> --implementer <id> --light`.
-   AREV 0.13.0 or newer is required. AREV reads the PR from the GitHub
+   AREV 0.16.0 or newer is required. AREV reads the PR from the GitHub
    repository `origin` names; confirm `gh repo view --json nameWithOwner`
    names the same repository, otherwise stop: the review evidence belongs to
    another repository. `arev gate` measures the merge base against
@@ -38,9 +38,9 @@ record for an older head or merge base is stale.
    `arev gate --pr <n> --head <headRefOid> --json`. A pass counts only when
    its `record` and `mergeBase` equal the record id and merge base `arev show`
    gave; otherwise another writer changed the ledger, so restart step 1. If it
-   passes, go to the receipt. A failure that names only findings or their evidence goes to step
-   3; any other failure or refusal (merge base, missing ref, record
-   eligibility such as a missing implementer or a same-family reviewer) makes
+   passes, go to the receipt. A failure that names only findings, their
+   evidence, or skipped `coverage:<path>` units goes to step 3; any other
+   failure or refusal (merge base, missing ref, record eligibility such as a missing implementer or a same-family reviewer) makes
    the record unusable (step 2).
 2. For a missing, failed, light-on-Full, or stale record, note the current
    record id from `arev show`, then review it as part of
@@ -66,8 +66,13 @@ record for an older head or merge base is stale.
    `arev record <report.json> --implementer <id>`. If AREV itself cannot run,
    stop; the gate has not passed.
 3. Check each finding against the issue, PR evidence, and code, then settle it
-   with `arev resolve <id> --pr <n> --head <headRefOid> --as fixed|false_positive --evidence <file:line|URL>`.
-   `--as accepted` is the owner's decision with a recorded rationale. Do not edit
+   with `arev resolve <id> --pr <n> --head <headRefOid> --record <record id> --as fixed|false_positive --evidence <file:line|URL>`,
+   where the record id is the one step 1 matched; a refusal over `--record`
+   means a newer record landed, so restart step 1. A skipped
+   `coverage:<path>` unit needs a new review (step 2) or the owner's
+   acceptance. `--as accepted` is the owner's decision with a recorded
+   rationale, which AREV takes only from the owner's terminal: give them the
+   full command. Do not edit
    files, run fix commands, or post review comments automatically.
 4. Rerun `arev gate --pr <n> --head <headRefOid> --json` and apply the same
    record and merge-base match as step 1. If either PR SHA changed during the
@@ -77,7 +82,8 @@ record for an older head or merge base is stale.
 `arev show --pr <n> --head <headRefOid>`, report the gate as unevaluated, and
 list a missing record, a record whose `call` is not ok, a light record on a
 Full PR, a Full PR without a linked issue or merge-base `REVIEW.md` (unverified
-when the merge base is not local), an open blocking finding, a finding at any severity in
+when the merge base is not local), an open blocking finding, an unaccepted
+`coverage:<path>` skip, a finding at any severity in
 `needs_evidence` or `evidence_attached`, or a recorded merge base that
 differs from `git merge-base <baseRefOid> <headRefOid>` as a blocker (freshness
 unverified when those commits are not local). They do not fetch: when
@@ -93,8 +99,9 @@ alone never grants merge authorization.
 ## Review receipt
 
 Add this block under the PR table in the Merge Deploy Report. Fill it from
-`arev export --to markdown --pr <n> --head <headRefOid>`, which is read-only
-and also serves check mode; a direct record names its reviewer there, and a
+`arev export --to markdown --pr <n> --head <headRefOid> --record <id>`, naming
+the gated record (in check mode, the record `arev show` returned); it is
+read-only; a direct record names its reviewer there, and a
 field the export lacks reads `not recorded`. With no record (per `arev show`),
 skip the export and fill the PR SHAs, `missing` for the record, and the gate as
 failed or unevaluated. When `arev show` or the export refuses because the head
@@ -107,7 +114,8 @@ Review receipt for #<n>:
 - AREV: <version>; host: <reviewer from the export>; record: <id>; implementer: <id>
 - Head SHA: <full 40-character SHA>; reviewed merge base: <full SHA>;
   PR base tip (`baseRefOid`): <full SHA>
-- Coverage: <reviewed> of <units> units; <skipped> skipped with reasons
+- Coverage: <reviewed> of <units> units; <skipped> skipped, <accepted> of them
+  owner-accepted
 - Findings: <fixed / false_positive with evidence / owner-accepted with
   rationale / open, with location>
 - Gate: <`arev gate` result and any open conditions>
