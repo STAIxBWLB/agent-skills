@@ -17,12 +17,14 @@ not review evidence. A record for an older head or base is stale.
    against `origin/<baseRefName>`, the target its PR record names. Refresh it
    with `git fetch origin +refs/heads/<baseRefName>:refs/remotes/origin/<baseRefName>`
    and confirm `git rev-parse origin/<baseRefName>` equals `baseRefOid`.
-   Records from older AREV versions measure against `origin/HEAD`; when
-   `baseRefName` is not the default branch and the record may predate 0.13.0,
-   treat it as stale and go to step 2. Fetch the head with
-   `git fetch origin refs/pull/<n>/head`, and confirm `FETCH_HEAD` equals
-   `headRefOid`. Run `arev gate --pr <n> --head <headRefOid> --json` from the
-   repository's main checkout. If it passes, go to the receipt.
+   Fetch the head with `git fetch origin refs/pull/<n>/head`, and confirm
+   `FETCH_HEAD` equals `headRefOid`. Run
+   `arev gate --pr <n> --head <headRefOid> --json` from the repository's main
+   checkout. The gate trusts the target the record names, which can be an old
+   target or `origin/HEAD` for records from older AREV versions, so a pass
+   counts only when the `mergeBase` in `arev show --pr <n> --head <headRefOid> --json`
+   equals `git merge-base <baseRefOid> <headRefOid>`; on a mismatch, treat the
+   record as stale and go to step 2. If both hold, go to the receipt.
 2. If the gate reports no record or a stale base for this head, note the current
    record id from `arev show`, then review it as part of
    `/merge-deploy` or `/merge-deploy merge`:
@@ -48,7 +50,9 @@ not review evidence. A record for an older head or base is stale.
 `arev show --pr <n> --head <headRefOid>`, report the gate as unevaluated, and
 list a missing record, an open blocking finding, or a recorded merge base that
 differs from `git merge-base <baseRefOid> <headRefOid>` as a blocker (freshness
-unverified when those commits are not local). They do not run
+unverified when those commits are not local). Receipt fields `arev show` does
+not expose (host, implementer, coverage) read `unavailable in check mode`.
+They do not run
 `arev gate`, which appends an evaluation to the AREV ledger, and they do not
 start a review.
 
