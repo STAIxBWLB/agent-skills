@@ -18,21 +18,23 @@ not review evidence. A record for an older head or base is stale.
    with `git fetch origin +refs/heads/<baseRefName>:refs/remotes/origin/<baseRefName>`
    and confirm `git rev-parse origin/<baseRefName>` equals `baseRefOid`.
    Fetch the head with `git fetch origin refs/pull/<n>/head`, and confirm
-   `FETCH_HEAD` equals `headRefOid`. Run
-   `arev gate --pr <n> --head <headRefOid> --json` from the repository's main
-   checkout. The gate trusts the target the record names, which can be an old
-   target or `origin/HEAD` for records from older AREV versions, so a pass
-   counts only when the `mergeBase` in `arev show --pr <n> --head <headRefOid> --json`
-   equals `git merge-base <baseRefOid> <headRefOid>`; on a mismatch, treat the
-   record as stale and go to step 2. If both hold, go to the receipt.
-2. If the gate reports no record or a stale base for this head, note the current
+   `FETCH_HEAD` equals `headRefOid`. From the repository's main checkout, read
+   `arev show --pr <n> --head <headRefOid> --json` first: the gate trusts the
+   target the record names (an old target, or `origin/HEAD` for records from
+   older AREV versions) and can refuse before reporting a missing record. Go
+   to step 2 when there is no record, its `call` is not ok, or its `mergeBase`
+   differs from `git merge-base <baseRefOid> <headRefOid>`. Otherwise run
+   `arev gate --pr <n> --head <headRefOid> --json`; a refusal because a ref the
+   record names is missing also means a stale record (step 2). If it passes,
+   go to the receipt.
+2. For a missing, failed, or stale record, note the current
    record id from `arev show`, then review it as part of
    `/merge-deploy` or `/merge-deploy merge`:
    `arev run --pr <n> --implementer <implementing AI>`, adding
    `--host <claude|codex|kimi>` when `--reviewer` was given. A failed or
    quota-limited run is not a pass. First check
-   `arev show --pr <n> --head <headRefOid>`: if a new record id for this head and
-   the current merge base landed, keep it and report the failure separately. Otherwise rerun on the host
+   `arev show --pr <n> --head <headRefOid>`: if a new record id with an ok `call` for this
+   head and the current merge base landed, keep it and report the failure separately. Otherwise rerun on the host
    `arev host --pr <n> --implementer <id> --unavailable <host>` picks, repeating
    `--unavailable` for every host that has failed.
    If every host fails, record directly: `arev packet --pr <n> --out <dir>`,
@@ -68,7 +70,8 @@ Add this block under the PR table in the Merge Deploy Report:
 Review receipt for #<n>:
 - Requirement: <required by discovered lifecycle rule, or not applicable>
 - AREV: <version>; host: <claude/codex/kimi>; record: <id>; implementer: <id>
-- Head SHA: <full 40-character SHA>; base SHA: <full 40-character SHA>
+- Head SHA: <full 40-character SHA>; reviewed merge base: <full SHA>;
+  PR base tip (`baseRefOid`): <full SHA>
 - Coverage: <reviewed> of <units> units; <skipped> skipped with reasons
 - Findings: <fixed / false_positive with evidence / owner-accepted with
   rationale / open, with location>
