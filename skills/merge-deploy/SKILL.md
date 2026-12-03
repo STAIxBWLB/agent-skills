@@ -48,7 +48,7 @@ policy.
 /merge-deploy <pr-number>    # scope to one pull request
 /merge-deploy --all          # every mergeable open PR, oldest first
 /merge-deploy --dry-run      # print the plan, touch nothing
-/merge-deploy <pr-number> --reviewer <claude|codex|kimi>  # select the review host
+/merge-deploy <pr-number> --reviewer <claude|codex>  # select the review host
 ```
 
 With no PR number and no `--all`, resolve the PR from the current branch, and

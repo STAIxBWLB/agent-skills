@@ -26,21 +26,23 @@ record for an older head or merge base is stale.
    `arev show --pr <n> --head <headRefOid> --json` first: the gate trusts the
    target the record names (an old target, or `origin/HEAD` for records from
    older AREV versions) and can refuse before reporting a missing record. Go
-   to step 2 when there is no record, its `call` is not ok, or its `mergeBase`
-   differs from `git merge-base <baseRefOid> <headRefOid>`. Otherwise run
-   `arev gate --pr <n> --head <headRefOid> --json`; a refusal because a ref the
-   record names is missing also means a stale record (step 2). If it passes,
+   to step 2 when there is no record, its `call` is not ok, it is light on a
+   Full PR, or its `mergeBase` differs from
+   `git merge-base <baseRefOid> <headRefOid>`. Otherwise run
+   `arev gate --pr <n> --head <headRefOid> --json`; a stale merge base or a
+   missing ref in its result also means a stale record (step 2). If it passes,
    go to the receipt.
-2. For a missing, failed, or stale record, note the current
+2. For a missing, failed, light-on-Full, or stale record, note the current
    record id from `arev show`, then review it as part of
    `/merge-deploy` or `/merge-deploy merge`:
    `arev run --pr <n> --implementer <implementing AI>`, adding
-   `--host <claude|codex|kimi>` when `--reviewer` was given. A failed or
+   `--host <claude|codex>` when `--reviewer` was given. AREV runs Kimi without
+   a read-only sandbox, so this workflow never uses it as a review host. A failed or
    quota-limited run is not a pass. First check
    `arev show --pr <n> --head <headRefOid>`: if a new record id with an ok `call` for this
    head and the current merge base landed, keep it and report the failure separately. Otherwise rerun on the host
-   `arev host --pr <n> --implementer <id> --unavailable <host>` picks, repeating
-   `--unavailable` for every host that has failed.
+   `arev host --pr <n> --implementer <id> --unavailable kimi --unavailable <host>`
+   picks, repeating `--unavailable` for every host that has failed.
    If every host fails, record directly: `arev packet --pr <n> --out <dir>`,
    have a separate read-only context review `<dir>/brief.md`, then
    `arev record <report.json> --implementer <id>`. If AREV itself cannot run,
@@ -55,7 +57,8 @@ record for an older head or merge base is stale.
 `/merge-deploy check` and `/merge-deploy --dry-run` run only
 `arev show --pr <n> --head <headRefOid>`, report the gate as unevaluated, and
 list a missing record, a record whose `call` is not ok, a light record on a
-Full PR, an open blocking finding, or a recorded merge base that
+Full PR, an open blocking finding, a finding at any severity in
+`needs_evidence` or `evidence_attached`, or a recorded merge base that
 differs from `git merge-base <baseRefOid> <headRefOid>` as a blocker (freshness
 unverified when those commits are not local). Receipt fields `arev show` does
 not expose (host, implementer, coverage) read `unavailable in check mode`.
