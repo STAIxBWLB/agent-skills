@@ -42,7 +42,10 @@ record for an older head or merge base is stale.
    read-only sandbox, so this workflow never reviews on Kimi. Take the host
    from `--reviewer` (`claude` or `codex`), or else from
    `arev host --pr <n> --implementer <id> --unavailable kimi`, and run
-   `arev run --pr <n> --implementer <implementing AI> --host <host>`. A failed
+   `arev run --pr <n> --implementer <implementing AI> --host <host>`. A host of
+   the implementer's own family counts as unavailable unless the merge-base
+   `REVIEW.md` sets `[gate] same_family = "allow"`, because the gate rejects
+   that record; a same-family record already landed is stale. A failed
    or quota-limited run is not a pass. First check
    `arev show --pr <n> --head <headRefOid>`: if a new record id with an ok
    `call` for this head and the current merge base landed, keep it and report
@@ -67,7 +70,9 @@ list a missing record, a record whose `call` is not ok, a light record on a
 Full PR, an open blocking finding, a finding at any severity in
 `needs_evidence` or `evidence_attached`, or a recorded merge base that
 differs from `git merge-base <baseRefOid> <headRefOid>` as a blocker (freshness
-unverified when those commits are not local). They do not run
+unverified when those commits are not local). They do not fetch: when
+`headRefOid` is not local, they report the record unverified and name
+`/merge-deploy` as the mode that fetches it. They do not run
 `arev gate`, which appends an evaluation to the AREV ledger, and they do not
 start a review.
 
@@ -80,7 +85,9 @@ alone never grants merge authorization.
 Add this block under the PR table in the Merge Deploy Report. Fill it from
 `arev export --to markdown --pr <n> --head <headRefOid>`, which is read-only
 and also serves check mode; a direct record names its reviewer there, and a
-field the export lacks reads `not recorded`.
+field the export lacks reads `not recorded`. With no record (per `arev show`),
+skip the export and fill the PR SHAs, `missing` for the record, and the gate as
+failed or unevaluated.
 
 ```markdown
 Review receipt for #<n>:
