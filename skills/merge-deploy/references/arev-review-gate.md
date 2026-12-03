@@ -35,8 +35,10 @@ record for an older head or merge base is stale.
    reporting a missing record. Go to step 2 when there is no record, its
    `call` is not ok, it is light on a Full PR, or its `mergeBase` differs from
    `git merge-base <baseRefOid> <headRefOid>`. Otherwise run
-   `arev gate --pr <n> --head <headRefOid> --json`. If it passes, go to the
-   receipt. A failure that names only findings or their evidence goes to step
+   `arev gate --pr <n> --head <headRefOid> --json`. A pass counts only when
+   its `record` and `mergeBase` equal the record id and merge base `arev show`
+   gave; otherwise another writer changed the ledger, so restart step 1. If it
+   passes, go to the receipt. A failure that names only findings or their evidence goes to step
    3; any other failure or refusal (merge base, missing ref, record
    eligibility such as a missing implementer or a same-family reviewer) makes
    the record unusable (step 2).
@@ -56,17 +58,20 @@ record for an older head or merge base is stale.
    the failure separately. Otherwise rerun on the next host `arev host` picks,
    adding `--unavailable <host>` for every host that has failed.
    If no eligible host remains, record directly: run
-   `arev packet --pr <n> --out <dir>`, have a separate read-only context review
-   `<dir>/brief.md` and the rules and contract it names against a detached
-   worktree at `headRefOid` only, then
+   `arev packet --pr <n> --out <dir>` and confirm `subject.head` and
+   `subject.mergeBase` in `<dir>/packet.json` equal `headRefOid` and the
+   step 1 merge base (restart step 1 otherwise). Have a separate read-only
+   context review `<dir>/brief.md` and the rules and contract it names against
+   a detached worktree whose `git rev-parse HEAD` equals `subject.head`, then
    `arev record <report.json> --implementer <id>`. If AREV itself cannot run,
    stop; the gate has not passed.
 3. Check each finding against the issue, PR evidence, and code, then settle it
    with `arev resolve <id> --pr <n> --head <headRefOid> --as fixed|false_positive --evidence <file:line|URL>`.
    `--as accepted` is the owner's decision with a recorded rationale. Do not edit
    files, run fix commands, or post review comments automatically.
-4. Rerun `arev gate --pr <n> --head <headRefOid>`. If either PR SHA changed
-   during the review, restart from step 1.
+4. Rerun `arev gate --pr <n> --head <headRefOid> --json` and apply the same
+   record and merge-base match as step 1. If either PR SHA changed during the
+   review, restart from step 1.
 
 `/merge-deploy check` and `/merge-deploy --dry-run` run only
 `arev show --pr <n> --head <headRefOid>`, report the gate as unevaluated, and
