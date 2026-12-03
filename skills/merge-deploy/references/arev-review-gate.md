@@ -17,34 +17,41 @@ record for an older head or merge base is stale.
    the gate, and a record `arev show` marks light does not count for Full. A
    Light PR without `REVIEW.md` skips `arev run` and takes the direct path in
    step 2, recording with `arev record <report.json> --implementer <id> --light`.
-   AREV 0.13.0 or newer is required: `arev gate` measures the merge base
-   against `origin/<baseRefName>`, the target its PR record names. Refresh it
-   with `git fetch origin +refs/heads/<baseRefName>:refs/remotes/origin/<baseRefName>`
+   AREV 0.13.0 or newer is required. AREV reads the PR from the GitHub
+   repository `origin` names; confirm `gh repo view --json nameWithOwner`
+   names the same repository, otherwise stop: the review evidence belongs to
+   another repository. `arev gate` measures the merge base against
+   `origin/<baseRefName>`, the target its PR record names. Refresh it with
+   `git fetch origin +refs/heads/<baseRefName>:refs/remotes/origin/<baseRefName>`
    and confirm `git rev-parse origin/<baseRefName>` equals `baseRefOid`.
    Fetch the head with `git fetch origin refs/pull/<n>/head`, and confirm
    `FETCH_HEAD` equals `headRefOid`. From the repository's main checkout, read
-   `arev show --pr <n> --head <headRefOid> --json` first: the gate trusts the
-   target the record names (an old target, or `origin/HEAD` for records from
-   older AREV versions) and can refuse before reporting a missing record. Go
-   to step 2 when there is no record, its `call` is not ok, it is light on a
-   Full PR, or its `mergeBase` differs from
+   `arev show --pr <n> --head <headRefOid> --json` first (on a repository with
+   no ledger it prints a plain no-review-ledger line, which means no record):
+   the gate trusts the target the record names (an old target, or
+   `origin/HEAD` for records from older AREV versions) and can refuse before
+   reporting a missing record. Go to step 2 when there is no record, its
+   `call` is not ok, it is light on a Full PR, or its `mergeBase` differs from
    `git merge-base <baseRefOid> <headRefOid>`. Otherwise run
-   `arev gate --pr <n> --head <headRefOid> --json`; a stale merge base or a
-   missing ref in its result also means a stale record (step 2). If it passes,
-   go to the receipt.
+   `arev gate --pr <n> --head <headRefOid> --json`. If it passes, go to the
+   receipt; if it fails or refuses over the merge base or a missing ref, the
+   record is stale (step 2); any other failure goes to step 3.
 2. For a missing, failed, light-on-Full, or stale record, note the current
    record id from `arev show`, then review it as part of
-   `/merge-deploy` or `/merge-deploy merge`:
-   `arev run --pr <n> --implementer <implementing AI>`, adding
-   `--host <claude|codex>` when `--reviewer` was given. AREV runs Kimi without
-   a read-only sandbox, so this workflow never uses it as a review host. A failed or
-   quota-limited run is not a pass. First check
-   `arev show --pr <n> --head <headRefOid>`: if a new record id with an ok `call` for this
-   head and the current merge base landed, keep it and report the failure separately. Otherwise rerun on the host
-   `arev host --pr <n> --implementer <id> --unavailable kimi --unavailable <host>`
-   picks, repeating `--unavailable` for every host that has failed.
-   If every host fails, record directly: `arev packet --pr <n> --out <dir>`,
-   have a separate read-only context review `<dir>/brief.md`, then
+   `/merge-deploy` or `/merge-deploy merge`. AREV runs Kimi without a
+   read-only sandbox, so this workflow never reviews on Kimi. Take the host
+   from `--reviewer` (`claude` or `codex`), or else from
+   `arev host --pr <n> --implementer <id> --unavailable kimi`, and run
+   `arev run --pr <n> --implementer <implementing AI> --host <host>`. A failed
+   or quota-limited run is not a pass. First check
+   `arev show --pr <n> --head <headRefOid>`: if a new record id with an ok
+   `call` for this head and the current merge base landed, keep it and report
+   the failure separately. Otherwise rerun on the next host `arev host` picks,
+   adding `--unavailable <host>` for every host that has failed.
+   If no eligible host remains, record directly: run
+   `arev packet --pr <n> --out <dir>`, have a separate read-only context review
+   `<dir>/brief.md` and the rules and contract it names against a detached
+   worktree at `headRefOid` only, then
    `arev record <report.json> --implementer <id>`. If AREV itself cannot run,
    stop; the gate has not passed.
 3. Check each finding against the issue, PR evidence, and code, then settle it
@@ -60,9 +67,7 @@ list a missing record, a record whose `call` is not ok, a light record on a
 Full PR, an open blocking finding, a finding at any severity in
 `needs_evidence` or `evidence_attached`, or a recorded merge base that
 differs from `git merge-base <baseRefOid> <headRefOid>` as a blocker (freshness
-unverified when those commits are not local). Receipt fields `arev show` does
-not expose (host, implementer, coverage) read `unavailable in check mode`.
-They do not run
+unverified when those commits are not local). They do not run
 `arev gate`, which appends an evaluation to the AREV ledger, and they do not
 start a review.
 
@@ -72,12 +77,15 @@ alone never grants merge authorization.
 
 ## Review receipt
 
-Add this block under the PR table in the Merge Deploy Report:
+Add this block under the PR table in the Merge Deploy Report. Fill it from
+`arev export --to markdown --pr <n> --head <headRefOid>`, which is read-only
+and also serves check mode; a direct record names its reviewer there, and a
+field the export lacks reads `not recorded`.
 
 ```markdown
 Review receipt for #<n>:
 - Requirement: <required by discovered lifecycle rule, or not applicable>
-- AREV: <version>; host: <claude/codex/kimi>; record: <id>; implementer: <id>
+- AREV: <version>; host: <reviewer from the export>; record: <id>; implementer: <id>
 - Head SHA: <full 40-character SHA>; reviewed merge base: <full SHA>;
   PR base tip (`baseRefOid`): <full SHA>
 - Coverage: <reviewed> of <units> units; <skipped> skipped with reasons
