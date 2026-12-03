@@ -5,14 +5,18 @@ review. It extends the thread/CI gate in SKILL.md.
 
 `arev gate` decides whether the PR's current head is reviewed. A review counts
 only as an AREV record for the current full `headRefOid` against the current
-base; PR body text, bot output, GitHub approvals, and reviews by other tools are
-not review evidence. A record for an older head or base is stale.
+merge base, as `arev gate` measures freshness; a base tip that advanced without
+moving the merge base leaves the reviewed diff unchanged. PR body text, bot
+output, GitHub approvals, and reviews by other tools are not review evidence. A
+record for an older head or merge base is stale.
 
 1. Classify the PR with the lifecycle rule (Full unless it clearly allows
-   Light). Full requires a linked issue and `REVIEW.md`; missing either blocks
+   Light). AREV reads `REVIEW.md` from the merge-base tree, so check it there
+   (`git cat-file -e <merge base>:REVIEW.md`), not in the checkout or the PR
+   head. Full requires a linked issue and `REVIEW.md`; missing either blocks
    the gate, and a record `arev show` marks light does not count for Full. A
-   Light PR without `REVIEW.md` takes the direct path below and records with
-   `arev record <report.json> --implementer <id> --light`.
+   Light PR without `REVIEW.md` skips `arev run` and takes the direct path in
+   step 2, recording with `arev record <report.json> --implementer <id> --light`.
    AREV 0.13.0 or newer is required: `arev gate` measures the merge base
    against `origin/<baseRefName>`, the target its PR record names. Refresh it
    with `git fetch origin +refs/heads/<baseRefName>:refs/remotes/origin/<baseRefName>`
@@ -50,7 +54,8 @@ not review evidence. A record for an older head or base is stale.
 
 `/merge-deploy check` and `/merge-deploy --dry-run` run only
 `arev show --pr <n> --head <headRefOid>`, report the gate as unevaluated, and
-list a missing record, an open blocking finding, or a recorded merge base that
+list a missing record, a record whose `call` is not ok, a light record on a
+Full PR, an open blocking finding, or a recorded merge base that
 differs from `git merge-base <baseRefOid> <headRefOid>` as a blocker (freshness
 unverified when those commits are not local). Receipt fields `arev show` does
 not expose (host, implementer, coverage) read `unavailable in check mode`.
