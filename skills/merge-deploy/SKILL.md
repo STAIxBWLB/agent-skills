@@ -111,8 +111,13 @@ unpushed local work. Report the branch and the ahead count instead.
 
 Immediately before merging, read `headRefOid` and `baseRefOid` again. Both must
 match the SHAs used for the gate; otherwise restart it. When AREV is required,
-its record must cover this head and the merge base the gate validated. Pin the merge itself to the gated head
-so a push between this read and the merge is rejected by GitHub.
+run `arev gate --pr <n> --head <gated-head-sha> --json` again here: it must pass
+with the record id and merge base stage 1 accepted, or a newer record landed
+and stage 1 restarts. Pin the merge itself to the gated head so a push between
+this read and the merge is rejected by GitHub. The pin covers only the head: a
+base push in that window can still move the merge base, so prefer the
+repository's merge queue or required base checks where it has them, and name
+the window in the report otherwise.
 
 ```bash
 gh pr merge <n> --squash --delete-branch --match-head-commit <gated-head-sha>

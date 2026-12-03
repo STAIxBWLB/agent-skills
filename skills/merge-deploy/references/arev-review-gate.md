@@ -20,8 +20,8 @@ record for an older head or merge base is stale.
    under the repository's local instructions, recording with
    `arev record <report.json> --implementer <id> --light`.
    AREV 0.16.0 or newer is required. AREV reads the PR from the GitHub
-   repository `origin` names; confirm `gh repo view --json nameWithOwner`
-   names the same repository, otherwise stop: the review evidence belongs to
+   repository `origin` names; confirm `gh repo view --json url` and the
+   `origin` URL name the same host, owner, and repository, otherwise stop: the review evidence belongs to
    another repository. `arev gate` measures the merge base against
    `origin/<baseRefName>`, the target its PR record names. Refresh it with
    `git fetch origin +refs/heads/<baseRefName>:refs/remotes/origin/<baseRefName>`
@@ -104,7 +104,9 @@ the gated record (in check mode, the record `arev show` returned); it is
 read-only; a direct record names its reviewer there, and a
 field the export lacks reads `not recorded`. With no record (per `arev show`),
 skip the export and fill the PR SHAs, `missing` for the record, and the gate as
-failed or unevaluated. When `arev show` or the export refuses because the head
+failed or unevaluated. Take the coverage counts, accepted skips included, from
+the matching gate JSON `coverage` in a merge run, and from the `coverage:<path>`
+entries and their dispositions in `arev show --json` in check mode. When `arev show` or the export refuses because the head
 is not local, fill the PR SHAs, mark the record `unverified`, and note that
 `/merge-deploy` fetches the commits.
 
