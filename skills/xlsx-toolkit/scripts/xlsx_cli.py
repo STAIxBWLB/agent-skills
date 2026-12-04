@@ -7,7 +7,7 @@ MVP scope (read-only):
 - to-csv:  CSV output (stdout or file)
 - to-md:   markdown table output
 
-Uses openpyxl 3.1.5 from the Maru env venv.
+Uses openpyxl 3.1.5 from the askill environment.
 """
 
 from __future__ import annotations
@@ -17,14 +17,13 @@ import csv
 import io
 import sys
 from pathlib import Path
-from shlex import quote
 from typing import Iterable, List, Optional, Tuple
 
 try:
     import openpyxl
     from openpyxl.worksheet.worksheet import Worksheet
 except ImportError:
-    print(f"[xlsx-toolkit] openpyxl 미설치: {sys.executable}. 복구: Maru 설정 > Skills > Bootstrap (Maru 앱도 활성 해시 env도 없을 때만: {quote(str(Path(__file__).resolve().parents[3] / 'envs/default/setup.sh'))} --target ~/.maru/env)", file=sys.stderr)
+    print(f"[xlsx-toolkit] openpyxl 미설치: {sys.executable}. 복구: askill env sync --apply", file=sys.stderr)
     sys.exit(2)
 
 

@@ -10,6 +10,8 @@ usage() {
     cat <<EOF
 Usage: $0 [options]
 
+For a shared environment, run askill env sync --apply.
+
 Options:
   --target PATH   Create runtime environment at PATH (default: this env directory)
   --dry-run       Show actions without changing the environment
@@ -23,7 +25,7 @@ EOF
 # .venv, node/ and node_modules.
 verify_runtimes() {
     local target="$1" ok=0 py
-    echo "🔍 Maru 런타임 헬스체크: $target"
+    echo "🔍 런타임 헬스체크: $target"
 
     py="$target/.venv/bin/python3"
     if [[ -x "$py" ]] && "$py" - <<'PYEOF' 2>/dev/null
@@ -159,7 +161,7 @@ fi
 # (3b. Java 런타임 설치 — 제거됨. hwpx는 agent-hwp로 전환되어 JRE 불필요.)
 
 # 3c. Node 런타임 설치 (md2docx docx-js 변환 실행용)
-# ~/.maru/env/node 에 번들 — 실행 시 시스템 node(fnm/nvm) 의존 제거.
+# 대상 환경의 node/에 번들하여 시스템 Node에 의존하지 않는다.
 # pnpm 설치(3)는 node_modules 만 생성; 이 런타임이 docx-js 변환기를 실행한다.
 NODE_TARGET="${TARGET_DIR}/node"
 if [[ -x "$NODE_TARGET/bin/node" ]] && "$NODE_TARGET/bin/node" --version 2>/dev/null | grep -q '^v22\.'; then

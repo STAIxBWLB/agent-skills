@@ -45,7 +45,7 @@ loaded at runtime.
   create or update only a local promotion proposal and tell the user which vault
   skill to run.
 - Operational task logging stays work-local: append timeline lines only to
-  `.maru/tasks-log.md`. The `vault/log` `TASK` event is promoted later by
+  `tasks-log.md` in the `.maru` directory. The `vault/log` `TASK` event is promoted later by
   vault-sync or an explicit vault skill — never MCP-append to the vault
   (context-enrichment §6).
 
@@ -107,7 +107,7 @@ for the user to review.
    `calendarId`, `calendarEventId`, `calendarStart`, `calendarEnd`, and
    `timezone`.
 6. Append or update the local integration receipt table, and append one `TASK`
-   line to the work-local `.maru/tasks-log.md` (never the vault).
+   line to the work-local `tasks-log.md` in the `.maru` directory (never the vault).
 7. Run the vault-value hook.
 
 ### Complete a Task

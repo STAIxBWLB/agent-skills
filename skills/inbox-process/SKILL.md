@@ -82,7 +82,7 @@ skill. The user may scope processing with `inbox-process <channel>`.
    before leaving the item pending, and attach the matched `vault_note` /
    `relatedMeetings` to the proposal. Resolve the destination **subfolder** (not
    just the project) per `ssot.naming_and_placement` §C — map the item kind to the
-   project's matching subfolder (`<project>/.maru/bu-config.yaml` `tree_map` →
+   project's matching subfolder (`tree_map` in `bu-config.yaml` under the project's `.maru` directory →
    existing `NN-`/`N-` subfolder → `_incoming/` fallback; never the bare project
    root). Write the decision to `inbox.naming.route_file` in the shape defined in
    *Route File* below; the machine-readable block is what the applying tool reads.
@@ -237,7 +237,7 @@ Hooks are optional and config-driven:
 - Serialize the decision per *Route File*; a weak route (top score < 3) is
   `confidence: low`, which keeps it out of any automatic apply.
 - Resolve the destination **subfolder** per `ssot.naming_and_placement` §C: classify the
-  item's kind, then map kind → subfolder (`<project>/.maru/bu-config.yaml`
+  item's kind, then map kind → subfolder (`bu-config.yaml` under the project's `.maru` directory
   `tree_map` → existing `NN-`/`N-` subfolder → default kind→category). Never drop
   files at the bare project root.
 - If project confidence is weak (top score < 3) or the kind is ambiguous, route

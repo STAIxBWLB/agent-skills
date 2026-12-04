@@ -7,7 +7,7 @@ MVP scope (read-only):
 - notes:   speaker notes only
 - to-md:   markdown aggregator (same as read --output)
 
-Uses python-pptx 1.0.2 from the Maru env venv.
+Uses python-pptx 1.0.2 from the askill environment.
 """
 
 from __future__ import annotations
@@ -15,14 +15,13 @@ from __future__ import annotations
 import argparse
 import sys
 from pathlib import Path
-from shlex import quote
 from typing import List, Optional
 
 try:
     from pptx import Presentation
     from pptx.slide import Slide
 except ImportError:
-    print(f"[pptx-toolkit] python-pptx 미설치: {sys.executable}. 복구: Maru 설정 > Skills > Bootstrap (Maru 앱도 활성 해시 env도 없을 때만: {quote(str(Path(__file__).resolve().parents[3] / 'envs/default/setup.sh'))} --target ~/.maru/env)", file=sys.stderr)
+    print(f"[pptx-toolkit] python-pptx 미설치: {sys.executable}. 복구: askill env sync --apply", file=sys.stderr)
     sys.exit(2)
 
 
