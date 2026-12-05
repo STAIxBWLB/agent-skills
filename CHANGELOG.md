@@ -8,13 +8,13 @@ All notable changes to Agent Skills and the historical skill bundle are document
 
 ### Changed
 
-- Skill wrappers resolve their runtime from `${AGENTHUB_HOME:-$HOME/.agenthub}/skills/env/current` (built by `askill env sync --apply`), then the checkout, then `PATH`. The SessionStart hook activates the shared or checkout runtime only. Neither reads `~/.maru` or `MARU_SKILLS_ENV`, and a relative `AGENTHUB_HOME` is ignored (#208).
+- Skill wrappers resolve their runtime from an executable `SKILL_PYTHON` or `SKILL_NODE` override, then `${AGENTHUB_HOME:-$HOME/.agenthub}/skills/env/current` (built by `askill env sync --apply`), then the checkout, then `PATH`. The SessionStart hook activates the shared or checkout runtime only. Neither reads `~/.maru` or `MARU_SKILLS_ENV`, and a relative `AGENTHUB_HOME` is ignored (#208).
 - md2docx uses a bundled Node when one is found and otherwise Node from `PATH`, with the shared `docx` packages. When no Node is found, it names `SKILL_NODE` or a Node install (#208).
 - Pin `@staix/agent-hosts` to `0.7.0`, which adds the Kiro MCP host; skill targets are unchanged (#209).
 
 ### Fixed
 
-- `make skills-verify` now checks that every wrapper and the hook carry the canonical runtime block (#208).
+- `make skills-verify` now runs `envs/default/scripts/check_active_env.sh`, which checks that the five runtime wrappers and the SessionStart hook carry the canonical runtime block (#208).
 
 ## [0.2.2] - 2026-12-04
 
