@@ -63,7 +63,7 @@ find_env_runtime() {
 
 if ! NODE_BIN="$(find_managed_runtime "$SCRIPT_DIR" "${SKILL_NODE:-}" node/bin/node -x)" &&
    ! NODE_BIN="$(type -P node)"; then
-    printf 'Error: node is unavailable. Run askill env sync --apply.\n' >&2
+    printf 'Error: Node is unavailable. Install Node on PATH or set SKILL_NODE to a Node executable.\n' >&2
     exit 1
 fi
 

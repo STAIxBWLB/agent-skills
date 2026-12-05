@@ -21,7 +21,7 @@ for file in "${WRAPPERS[@]}" "$HOOK"; do
     [[ "$(snippet "$REPO/$file")" == "$canonical" ]] || fail "$file differs from REFERENCE.md"
 done
 
-T="$(mktemp -d)"
+T="$(mktemp -d "${TMPDIR:-/tmp}/askill-env-check.XXXXXX")"
 T="$(cd "$T" && pwd -P)"
 trap 'rm -rf "$T"' EXIT
 
@@ -29,7 +29,10 @@ trap 'rm -rf "$T"' EXIT
 dir="$(dirname "$T")"
 while [[ "$dir" != / ]]; do
     for candidate in env envs/default skills/envs/default; do
-        [[ ! -e "$dir/$candidate" ]] || fail "walk-up candidate above the fixture: $dir/$candidate"
+        root="$dir/$candidate"
+        if [[ -x "$root/.venv/bin/python3" || -x "$root/node/bin/node" || -d "$root/node_modules" ]]; then
+            fail "runtime candidate above the fixture: $root. Set TMPDIR to a directory outside $dir."
+        fi
     done
     dir="$(dirname "$dir")"
 done
@@ -133,7 +136,7 @@ ln -s "$(command -v dirname)" "$T/no-node-bin/dirname"
 if run "$hub" PATH="$T/no-node-bin" "$W/skills/md2docx/md2docx" x 2>"$T/stderr"; then
     fail 'md2docx should fail when Node is unavailable'
 fi
-grep -qx 'Error: node is unavailable. Run askill env sync --apply.' "$T/stderr" ||
+grep -Fxq 'Error: Node is unavailable. Install Node on PATH or set SKILL_NODE to a Node executable.' "$T/stderr" ||
     fail 'md2docx should report a missing Node executable'
 
 echo ok
