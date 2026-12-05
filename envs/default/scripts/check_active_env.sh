@@ -101,9 +101,17 @@ check_all shared "$shared/.venv/bin/python3" "$shared/node/bin/node" "$shared/no
     SKILL_PYTHON="$T/missing" SKILL_NODE="$T/missing"
 default="$T/home/.agenthub/skills/env/current"
 check_all default "$default/.venv/bin/python3" "$default/node/bin/node" "$default/node_modules" no
+check_all empty-home "$default/.venv/bin/python3" "$default/node/bin/node" "$default/node_modules" no AGENTHUB_HOME=
 checkout="$W/envs/default"
 check_all checkout "$checkout/.venv/bin/python3" "$checkout/node/bin/node" "$checkout/node_modules" no \
     AGENTHUB_HOME="$T/missing"
+
+make_runtime "$W/relative-hub/skills/env/current"
+(
+    cd "$W"
+    check_all relative-home "$checkout/.venv/bin/python3" "$checkout/node/bin/node" "$checkout/node_modules" no \
+        AGENTHUB_HOME=relative-hub
+)
 
 envfile="$T/session-env"
 run "$hub" SKILL_PYTHON="$T/bin/python3" CLAUDE_ENV_FILE="$envfile" CLAUDE_PROJECT_DIR="$W" "$W/$HOOK"

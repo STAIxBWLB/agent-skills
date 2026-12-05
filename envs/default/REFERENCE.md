@@ -57,7 +57,9 @@ bash scripts/check_active_env.sh
 Python wrappers select the first executable in this order.
 
 1. `$SKILL_PYTHON`.
-2. `${AGENTHUB_HOME:-$HOME/.agenthub}/skills/env/current/.venv/bin/python3`.
+2. `${AGENTHUB_HOME:-$HOME/.agenthub}/skills/env/current/.venv/bin/python3`
+   when the effective home is absolute. An unset or empty `AGENTHUB_HOME`
+   uses `$HOME/.agenthub`. A relative value skips this step.
 3. The checkout walk-up from the wrapper, checking `env/`, `envs/default/`
    and `skills/envs/default/` at each level.
 4. `python3` from `PATH`, with one warning on stderr.
@@ -79,14 +81,15 @@ directory to both functions. For example, a Python wrapper sets
 # BEGIN shared runtime resolution
 # Source: envs/default/REFERENCE.md
 find_managed_runtime() {
-    local dir="$1" override="$2" relative="$3" check="$4" candidate root
+    local dir="$1" override="$2" relative="$3" check="$4" candidate root shared_home
     if [[ -n "$override" ]] && test "$check" "$override"; then
         printf '%s\n' "$override"
         return 0
     fi
 
-    candidate="${AGENTHUB_HOME:-$HOME/.agenthub}/skills/env/current/$relative"
-    if test "$check" "$candidate"; then
+    shared_home="${AGENTHUB_HOME:-$HOME/.agenthub}"
+    candidate="$shared_home/skills/env/current/$relative"
+    if [[ "$shared_home" == /* ]] && test "$check" "$candidate"; then
         printf '%s\n' "$candidate"
         return 0
     fi

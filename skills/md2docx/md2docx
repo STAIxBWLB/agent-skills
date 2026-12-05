@@ -19,14 +19,15 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 # BEGIN shared runtime resolution
 # Source: envs/default/REFERENCE.md
 find_managed_runtime() {
-    local dir="$1" override="$2" relative="$3" check="$4" candidate root
+    local dir="$1" override="$2" relative="$3" check="$4" candidate root shared_home
     if [[ -n "$override" ]] && test "$check" "$override"; then
         printf '%s\n' "$override"
         return 0
     fi
 
-    candidate="${AGENTHUB_HOME:-$HOME/.agenthub}/skills/env/current/$relative"
-    if test "$check" "$candidate"; then
+    shared_home="${AGENTHUB_HOME:-$HOME/.agenthub}"
+    candidate="$shared_home/skills/env/current/$relative"
+    if [[ "$shared_home" == /* ]] && test "$check" "$candidate"; then
         printf '%s\n' "$candidate"
         return 0
     fi
