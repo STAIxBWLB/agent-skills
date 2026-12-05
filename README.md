@@ -18,6 +18,7 @@ askill resolve yunmun --json
 askill stores its state in `$AGENTHUB_HOME/skills/` (default `~/.agenthub/skills/`, mode `0700`). It never writes under `~/.maru`.
 
 - `askill setup claude --skills yunmun` previews host links. Add `--apply` to create the links. `askill setup claude --skills yunmun --undo` immediately removes owned, unmodified links without a preview.
+- Skill wrappers check their interpreter override, the shared `env/current` runtime and the checkout runtime in order, then fall back to `PATH`. See the [runtime reference](envs/default/REFERENCE.md#env-resolution-canonical) for warning behavior.
 - `askill env check` reports the shared helper environment's status. `askill env sync` previews a build from `envs/default/`. With `--apply`, it builds under `env/<hash>/` and switches `env/current` to that build.
 - `askill doctor` checks the skills home, receipts, sources and shared helper environment. It exits with status 1 when a check fails.
 - `askill help <command>` lists command flags.

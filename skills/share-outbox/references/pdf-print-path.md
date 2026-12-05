@@ -9,9 +9,9 @@ whole, header rows repeat per page).
 
 ## Pipeline
 
-Use the bundled script (markdown-it-py based; `scripts/run.sh` runs it on
-the Maru env, no extra packages; `<skill>` is the share-outbox skill
-directory):
+Install markdown-it-py in the shared skill environment with `askill env sync --apply`.
+Run the bundled script through `scripts/run.sh` using the resolution order in
+`envs/default/REFERENCE.md`. Replace `<skill>` with the share-outbox skill directory.
 
 ```bash
 <skill>/scripts/run.sh <skill>/scripts/md_to_pdf_chrome.py \

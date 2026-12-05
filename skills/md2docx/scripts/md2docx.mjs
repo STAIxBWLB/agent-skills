@@ -19,8 +19,8 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { createRequire } from "node:module";
-// docx resolves from the Maru env (NODE_PATH=<env>/node_modules) via CJS
-// require — ESM static `import` does NOT honor NODE_PATH for bare specifiers.
+// The wrapper adds the shared skill packages to NODE_PATH. See envs/default/REFERENCE.md.
+// Resolve docx through createRequire so the CJS loader uses NODE_PATH.
 const require = createRequire(import.meta.url);
 const {
   Document, Packer, Paragraph, TextRun, ExternalHyperlink, HeadingLevel, AlignmentType,

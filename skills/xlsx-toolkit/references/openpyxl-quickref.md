@@ -1,6 +1,6 @@
 # openpyxl Quick Reference
 
-> openpyxl 3.1.5 (Maru 공유 env에 설치됨)
+> openpyxl 3.1.5 (`askill env sync --apply`로 설치하는 공유 스킬 환경)
 > 공식 문서: https://openpyxl.readthedocs.io/en/stable/
 
 ## 로드 모드

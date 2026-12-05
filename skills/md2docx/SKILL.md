@@ -3,7 +3,7 @@ name: md2docx
 description: >
   Markdown → 세련된 Word(.docx) 변환 스킬. docx-js(`docx` npm) 기반 — pandoc 변환 금지.
   맑은 고딕(한글 eastAsia)·테마 헤더(mineral/koica/mono)·표 zebra/얇은 그리드·작은 불릿·
-  머리말/PAGE 푸터·〔확인필요〕 적색 강조를 프로그램적으로 제어. Maru env에 번들된 Node
+  머리말/PAGE 푸터·〔확인필요〕 적색 강조를 프로그램적으로 제어. Node
   런타임 + docx 패키지로 실행하며 어느 프로젝트에서나 호출 가능.
   트리거: docx, .docx, 워드, word 문서, 보고서 docx, md to docx, markdown to docx,
   마크다운 변환, 마크다운 docx, docx-js, docx 생성, 워드로 변환, 문서 산출물, 한글 워드
@@ -21,7 +21,7 @@ description: >
 
 **markdown이 SSOT, docx는 산출물** — 수정은 `.md`에서 하고 재변환한다.
 
-런타임: Maru env에 번들된 Node + `docx` 패키지. wrapper가 env Node를
+런타임은 Node와 askill 환경의 `docx` 패키지를 사용한다. 래퍼가 Node를
 해소하고 `NODE_PATH=<env>/node_modules`를 export하여 변환기가
 `createRequire("docx")`로 패키지를 로드한다(ESM 정적 import는 bare specifier에 NODE_PATH를
 적용하지 않으므로 createRequire 사용).
@@ -95,14 +95,13 @@ A4 여백 2cm, 머리말=문서 제목(저시인성), 바닥글=현재/전체 �
 
 ## 런타임 점검
 
-번들 node가 없으면 wrapper가 system node fallback 경고를 내고, node는 있는데 `docx`가 없으면 변환기가 `Cannot find module 'docx'`로 실패한다. 둘 다 Maru 설정 > Skills > Bootstrap으로 활성 env(node, `docx` 포함)를 재빌드한다. Maru 앱도 활성 해시 env(`~/.maru/env/<active.envHash>` 디렉토리)도 없을 때만 legacy 위치 `~/.maru/env`를 점검·재설치한다(이 스킬 디렉토리 기준 경로, 번들과 checkout 공통):
-```bash
-bash ../../envs/default/setup.sh --target ~/.maru/env --verify
-bash ../../envs/default/setup.sh --target ~/.maru/env
-```
+`askill env sync --apply`로 공유 `docx` 패키지를 설치한다. 환경에 Node 바이너리가 없으면
+래퍼가 PATH의 Node를 사용한다. 실행 가능한 Node를 찾지 못하면 PATH에 Node를 설치하거나
+`SKILL_NODE`에 Node 실행 파일 경로를 지정한다. 관리 환경에서 `node_modules`를 찾지 못하면 경고를 한 줄 출력한다.
+설치된 래퍼의 디렉토리는 `askill resolve md2docx`로 찾는다.
 
 ## 참고
 
 - 변환기 구현: `scripts/md2docx.mjs` (self-contained, `docx`만 의존)
-- 런타임 해소 규약: Python은 `envs/default/REFERENCE.md`, Node는 `md2docx` 래퍼의 `find_env_node`
+- 런타임 해소 규약: `envs/default/REFERENCE.md`
 - 공문서(.hwpx)는 released `hwp` 스킬의 `references/editing-recipes.md` (minimum `v1.2.0`), 스프레드시트는 `xlsx-toolkit`, 슬라이드는 `pptx-toolkit`.
