@@ -4,6 +4,18 @@ All notable changes to Agent Skills and the historical skill bundle are document
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-05
+
+### Changed
+
+- Skill wrappers and the SessionStart hook resolve the shared runtime from `${AGENTHUB_HOME:-$HOME/.agenthub}/skills/env/current` (built by `askill env sync --apply`), then the checkout, then `PATH`. They no longer read `~/.maru` or `MARU_SKILLS_ENV`, and a relative `AGENTHUB_HOME` is ignored (#208).
+- md2docx uses Node from `PATH` with the shared `docx` packages, and names `SKILL_NODE` or a Node install when no Node is found (#208).
+- Pin `@staix/agent-hosts` to `0.7.0`, which adds the Kiro MCP host; skill targets are unchanged (#209).
+
+### Fixed
+
+- `make skills-verify` now checks that every wrapper and the hook carry the canonical runtime block (#208).
+
 ## [0.2.2] - 2026-12-04
 
 ### Changed
