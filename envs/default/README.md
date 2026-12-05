@@ -2,7 +2,7 @@
 
 `askill env sync --apply`는 `envs/default`의 잠금 파일로 공유 Python 가상환경과 Node 패키지를 설치한다.
 체크아웃에 Node 바이너리를 함께 설치하려면 이 디렉토리에서 `make setup`을 실행한다.
-SessionStart hook(`init-env.sh`)을 등록하면 세션에서 이 환경을 활성화할 수 있다.
+세션에서 환경을 활성화하려면 [SessionStart 훅 등록 안내](REFERENCE.md#session-hook)를 따른다.
 
 ## 구조
 

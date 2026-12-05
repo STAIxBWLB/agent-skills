@@ -128,3 +128,18 @@ find_env_runtime() {
 directory. When it finds a virtual environment and `CLAUDE_ENV_FILE` is set,
 it writes `VIRTUAL_ENV`, prepends the venv's bin directory to `PATH` and
 prepends the environment's `node_modules` to `NODE_PATH` if present.
+
+To activate the environment across projects, add a `command` hook under
+`hooks.SessionStart` in your [Claude Code user settings](https://code.claude.com/docs/en/settings)
+(`~/.claude/settings.json` by default). Set the command to the quoted absolute
+path to `init-env.sh`.
+
+- From a checkout, use `envs/default/.claude/hooks/init-env.sh` under the
+  checkout root.
+- From an installed `@staix/agent-skills` package, run the command below with
+  the installed `askill` on `PATH`. It prints the hook path from the package's
+  `envs/default` directory. Refresh the configured path if an upgrade moves it.
+
+```sh
+askill env check --json | jq -er '.envDir + "/.claude/hooks/init-env.sh"'
+```
