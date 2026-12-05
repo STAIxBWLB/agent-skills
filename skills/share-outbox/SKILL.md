@@ -89,10 +89,11 @@ Rules:
 
 Use `scripts/prepare_share_file.py` for deterministic filename generation,
 copying, duplicate protection, and receipt writing. Run both scripts through
-`scripts/run.sh`, which finds the Maru env that has their packages (PyYAML,
-markdown-it-py). Run them from the workspace root: the script finds
-`workspace.config.yaml` from the current directory, and a relative
-`--inbox-item` resolves against it. `<skill>` is this skill's directory.
+`scripts/run.sh`. Install PyYAML and markdown-it-py in the shared skill
+environment with `askill env sync --apply`. The wrapper follows the resolution
+order in `envs/default/REFERENCE.md`. Run the scripts from the workspace root
+so they can find
+`workspace.config.yaml` and resolve relative `--inbox-item` paths from that root. `<skill>` is this skill's directory.
 
 Typical usage:
 

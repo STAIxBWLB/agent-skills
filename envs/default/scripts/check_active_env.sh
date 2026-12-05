@@ -103,7 +103,7 @@ check_all checkout "$checkout/.venv/bin/python3" "$checkout/node/bin/node" "$che
     AGENTHUB_HOME="$T/missing"
 
 envfile="$T/session-env"
-run "$hub" CLAUDE_ENV_FILE="$envfile" CLAUDE_PROJECT_DIR="$W" "$W/$HOOK"
+run "$hub" SKILL_PYTHON="$T/bin/python3" CLAUDE_ENV_FILE="$envfile" CLAUDE_PROJECT_DIR="$W" "$W/$HOOK"
 run bash -c '
     source "$1"
     [[ "$VIRTUAL_ENV" == "$2/.venv" && "$PATH" == "$2/.venv/bin:"* && "$NODE_PATH" == "$2/node_modules" ]]

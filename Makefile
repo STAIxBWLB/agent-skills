@@ -6,6 +6,7 @@ skills-verify: ## Validate manifest, frontmatter, tracked inventory, and the vme
 	node scripts/release-prepare.mjs --self-test
 	node scripts/release-tag-check.mjs --self-test
 	node scripts/release-tag-check.mjs --notes-self-test
+	bash envs/default/scripts/check_active_env.sh
 
 .PHONY: skills-eval
 skills-eval: ## Run behavior evals in isolated temp workspaces (manual; needs an env credential, see evals/README.md)

@@ -25,12 +25,11 @@ Provide Telegram primitives and normalized inbox export.
 - bot notification when configured
 - session-backed read when configured
 
-## Maru Runtime
+## Shared runtime
 
-These scripts import `telethon`, which is installed only in the Maru env's
-venv. Always launch them through `scripts/run.sh`, which resolves that
-interpreter (order: `envs/default/REFERENCE.md`). Do not invoke the `.py`
-files directly.
+Install `telethon` in the shared skill environment with `askill env sync --apply`.
+Launch these scripts through `scripts/run.sh`, which selects the interpreter in
+the order documented in `envs/default/REFERENCE.md`.
 
 - `scripts/run.sh scripts/telegram_monitor.py --output-json --once --session-file <absolute>`
   prints normalized recent messages to stdout and does not write to the inbox.

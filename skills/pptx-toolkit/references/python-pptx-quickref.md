@@ -1,6 +1,6 @@
 # python-pptx Quick Reference
 
-> python-pptx 1.0.2 (Maru 공유 env)
+> python-pptx 1.0.2 (`askill env sync --apply`로 설치하는 공유 스킬 환경)
 > 공식 문서: https://python-pptx.readthedocs.io/en/latest/
 
 ## 로드
