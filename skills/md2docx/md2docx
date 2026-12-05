@@ -61,7 +61,11 @@ find_env_runtime() {
 }
 # END shared runtime resolution
 
-NODE_BIN="$(find_env_runtime "$SCRIPT_DIR" "${SKILL_NODE:-}" node/bin/node node)"
+if ! NODE_BIN="$(find_managed_runtime "$SCRIPT_DIR" "${SKILL_NODE:-}" node/bin/node -x)" &&
+   ! NODE_BIN="$(type -P node)"; then
+    printf 'Error: node is unavailable. Run askill env sync --apply.\n' >&2
+    exit 1
+fi
 
 OVERRIDE_MODULES=""
 case "${SKILL_NODE:-}" in
@@ -78,6 +82,8 @@ if MODULES="$(find_managed_runtime "$SCRIPT_DIR" "$OVERRIDE_MODULES" node_module
         *":$MODULES:"*) ;;
         *) export NODE_PATH="$MODULES${NODE_PATH:+:$NODE_PATH}" ;;
     esac
+else
+    printf 'Warning: skill node_modules not found. Run askill env sync --apply.\n' >&2
 fi
 
 if [ $# -eq 0 ]; then
@@ -98,7 +104,7 @@ Features: YAML frontmatter, H1–H6(+부제), **bold**/_italic_/\`code\`/〔확�
   링크, 표(정렬·라벨셀·zebra), 중첩 불릿/번호, 체크리스트, 인용, 코드블록, 구분선.
   폰트: 맑은 고딕(eastAsia) + Calibri/Cambria. 머리말=제목, 바닥글=PAGE.
 
-런타임: askill env 번들 Node + docx npm (NODE_PATH=<env>/node_modules, env 해소 순서는 envs/default/REFERENCE.md).
+런타임: Node + askill 환경의 docx 패키지 (NODE_PATH=<env>/node_modules, env 해소 순서는 envs/default/REFERENCE.md).
 경로 기준: 스킬 디렉토리의 md2docx
 USAGE
     exit 0

@@ -96,7 +96,8 @@ A4 여백 2cm, 머리말=문서 제목(저시인성), 바닥글=현재/전체 �
 ## 런타임 점검
 
 `askill env sync --apply`로 공유 `docx` 패키지를 설치한다. 환경에 Node 바이너리가 없으면
-래퍼가 PATH의 Node를 사용하고 경고를 출력한다. 설치된 래퍼의 디렉토리는 `askill resolve md2docx`로 찾는다.
+래퍼가 PATH의 Node를 사용한다. 관리 환경에서 `node_modules`를 찾지 못하면 경고를 한 줄 출력한다.
+설치된 래퍼의 디렉토리는 `askill resolve md2docx`로 찾는다.
 
 ## 참고
 

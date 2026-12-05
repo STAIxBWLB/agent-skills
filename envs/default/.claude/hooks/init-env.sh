@@ -48,7 +48,7 @@ find_env_runtime() {
 # END shared runtime resolution
 
 [[ -n "${CLAUDE_ENV_FILE:-}" ]] || exit 0
-PROJECT_DIR="$(cd "${CLAUDE_PROJECT_DIR:-.}" && pwd -P)"
+PROJECT_DIR="$(cd "${CLAUDE_PROJECT_DIR:-.}" 2>/dev/null && pwd -P)" || exit 0
 PYTHON="$(find_managed_runtime "$PROJECT_DIR" "${SKILL_PYTHON:-}" .venv/bin/python3 -x)" || {
     echo '[init-env] Shared runtime unavailable. Run askill env sync --apply.' >&2
     exit 0

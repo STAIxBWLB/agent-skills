@@ -109,11 +109,31 @@ run bash -c '
     [[ "$VIRTUAL_ENV" == "$2/.venv" && "$PATH" == "$2/.venv/bin:"* && "$NODE_PATH" == "$2/node_modules" ]]
 ' bash "$envfile" "$shared" || fail 'hook did not export the shared runtime'
 
+cp "$envfile" "$T/session-before"
+run "$hub" CLAUDE_ENV_FILE="$envfile" CLAUDE_PROJECT_DIR="$T/missing" "$W/$HOOK" >"$T/stdout" 2>"$T/stderr" ||
+    fail 'hook should exit successfully when the project directory is missing'
+cmp -s "$envfile" "$T/session-before" && [[ ! -s "$T/stdout" && ! -s "$T/stderr" ]] ||
+    fail 'hook should skip a missing project directory silently without changing the env file'
+
 rm -r "$checkout" "$T/home/.agenthub"
 check_all PATH "$T/bin/python3" "$T/bin/node" "" yes
 rm "$shared/node/bin/node"
 actual="$(run "$hub" "$W/skills/md2docx/md2docx" x 2>"$T/stderr")"
-[[ "$actual" == "$T/bin/node"$'\n'"$shared/node_modules" && "$(wc -l < "$T/stderr")" -eq 1 ]] ||
-    fail 'md2docx should use shared modules when Node falls back to PATH'
+[[ "$actual" == "$T/bin/node"$'\n'"$shared/node_modules" && ! -s "$T/stderr" ]] ||
+    fail 'md2docx should use shared modules silently when Node comes from PATH'
+
+rmdir "$shared/node_modules"
+actual="$(run "$hub" "$W/skills/md2docx/md2docx" x 2>"$T/stderr")"
+[[ "$actual" == "$T/bin/node" && "$(wc -l < "$T/stderr")" -eq 1 ]] &&
+    grep -q 'askill env sync --apply' "$T/stderr" ||
+    fail 'md2docx should warn once when shared modules are missing'
+
+mkdir "$T/no-node-bin"
+ln -s "$(command -v dirname)" "$T/no-node-bin/dirname"
+if run "$hub" PATH="$T/no-node-bin" "$W/skills/md2docx/md2docx" x 2>"$T/stderr"; then
+    fail 'md2docx should fail when Node is unavailable'
+fi
+grep -qx 'Error: node is unavailable. Run askill env sync --apply.' "$T/stderr" ||
+    fail 'md2docx should report a missing Node executable'
 
 echo ok

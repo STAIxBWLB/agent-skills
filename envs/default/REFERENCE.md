@@ -65,10 +65,11 @@ Python wrappers select the first executable in this order.
 The md2docx wrapper uses `$SKILL_NODE`, `node/bin/node` and `node` for the
 same lookups. `askill env sync --apply` installs Node packages. When the
 shared environment has no bundled Node binary, the wrapper can use Node from
-`PATH` with the shared packages. It prepends the first available `node_modules` directory to
-`NODE_PATH`, using the override's env root when the override uses the bundled
-layout, then the shared runtime and checkout walk-up. Existing `NODE_PATH`
-entries remain available.
+`PATH` with the shared packages. The wrapper prepends the first available
+`node_modules` directory to `NODE_PATH`, using the override's env root when
+the override uses the bundled layout, then the shared runtime and checkout
+walk-up. Existing `NODE_PATH` entries remain available. The wrapper emits one
+warning if this lookup finds no `node_modules` directory.
 
 Copy this block into wrappers and the session hook. Pass an absolute start
 directory to both functions. For example, a Python wrapper sets

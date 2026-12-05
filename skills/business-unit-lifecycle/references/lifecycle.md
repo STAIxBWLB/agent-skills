@@ -34,13 +34,13 @@ projects/{domain}/{slug}/
 ├── README.md
 ├── 00-readme/
 │   ├── README.md
-│   ├── bu-config.yaml           # view copy of primary BU metadata
+│   ├── bu-config.yaml           # view copy of .maru/bu-config.yaml
 │   ├── contact-tree.md          # 담당/대리/결재 line
 │   └── kpi-targets.md           # yearly KPI targets
 ├── 06-proposal/                 # pre-selection space (subdirs on demand)
 ├── _incoming/                   # temporary intake (universal special)
 ├── _archive/                    # old versions (universal special)
-└── .maru
+└── .maru/
     └── bu-config.yaml           # primary BU metadata
 ```
 
@@ -110,7 +110,7 @@ updates. Afterwards: remove the `profile: cycle` pin and regenerate
 | `07-external-eval/` | External evaluations per `<agency>/<YYYY>/`. |
 | `_incoming/` | Temporary holding area before routing. No canonical files here. |
 | `_archive/` | Old versions, discarded drafts, migration snapshots. |
-| `.maru` | Primary `bu-config.yaml` (plus tooling state). |
+| `.maru/` | Primary `bu-config.yaml` (plus tooling state). |
 
 ## Frontmatter
 
