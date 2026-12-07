@@ -25,16 +25,19 @@ its vault id. Use the bound vault on every vmem call.
   those mentioned but absent. These are link-discovery seeds, not guessed
   wiki-links. Keep unresolved names in review uncertainties.
 
-Resolve a missing `domain` or `topics` from cited evidence when exactly one
-value is supported: a project without a MOC `vault_note` but with a matching
-domain hub takes that hub as its topic and its domain, and the review summary
-names each filled value with its basis. An unavailable lookup, invalid
-candidate, missing MOC, or ambiguous field becomes a review uncertainty naming
-the rejected value and cause, up to 3 ranked candidates with basis, and the
-question asking the user to choose one or type another. Never invent or
-auto-create a MOC, and exclude invalid candidates from the note. Until the
-user chooses, keep the draft reviewable with `topics: []` or `domain: null`,
-mark extraction blocked, and omit the extraction follow-up. With enrichment
+Apply the topic priority above first and keep every value it validates. When
+it leaves `domain` or `topics` unresolved and exactly one value is supported,
+fill it from cited evidence (for a project without a MOC `vault_note` or
+validated MOC topics, the matching domain hub as topic and domain), and name
+each filled value with its basis in the review summary. Exclude invalid
+candidates from the note. A field still unresolved after fallback becomes a
+review uncertainty naming the rejected value and cause, up to 3 ranked
+candidates with basis, and the question asking the user to choose one or type
+another. An unavailable lookup instead names the recovery step: restore vault
+access and repeat `vmem_mocs` before any topic is accepted. Never invent or
+auto-create a MOC. Keep the draft reviewable with only the still-unresolved
+field empty (`topics: []` or `domain: null`), mark extraction blocked, and omit
+the extraction follow-up until it is resolved. With enrichment
 on and resolved vault access, fill the required fields before proposing filing;
 validate them again after user edits before extraction.
 
