@@ -36,6 +36,10 @@ entities: []
 - No extra sections.
 - `description`, `domain`, and `topics` are required because explicit vault
   extraction hooks may reuse them.
+- Fill a missing `description`, `domain`, or `topics` from cited evidence only
+  when one value is supported, and report its basis. Otherwise list up to 3
+  ranked candidates per field with basis, ask the user to choose, and continue
+  other items; `topics` holds existing MOCs only, never keyword tags or new MOCs.
 - Preserve uncertain actions as text; do not infer dates that are not present.
 - Use `type: transcript` only for transcript-like material that is being routed
   through inbox rather than directly through `meeting-notes`.

@@ -25,13 +25,16 @@ its vault id. Use the bound vault on every vmem call.
   those mentioned but absent. These are link-discovery seeds, not guessed
   wiki-links. Keep unresolved names in review uncertainties.
 
-An unavailable lookup, invalid candidate, or missing MOC becomes a review
-uncertainty naming the rejected value, cause, and next step (choose an existing
-MOC or resolve the lookup). Never invent or auto-create a MOC. Exclude invalid
-candidates from the note. When no validated topic or domain remains, keep the
-meeting draft reviewable with `topics: []` or `domain: null`, mark extraction
-blocked in the review summary, and omit the extraction follow-up until resolved.
-A draft with these unresolved fields is not extraction-ready. With enrichment
+Resolve a missing `domain` or `topics` from cited evidence when exactly one
+value is supported: a project without a MOC `vault_note` but with a matching
+domain hub takes that hub as its topic and its domain, and the review summary
+names each filled value with its basis. An unavailable lookup, invalid
+candidate, missing MOC, or ambiguous field becomes a review uncertainty naming
+the rejected value and cause, up to 3 ranked candidates with basis, and the
+question asking the user to choose one or type another. Never invent or
+auto-create a MOC, and exclude invalid candidates from the note. Until the
+user chooses, keep the draft reviewable with `topics: []` or `domain: null`,
+mark extraction blocked, and omit the extraction follow-up. With enrichment
 on and resolved vault access, fill the required fields before proposing filing;
 validate them again after user edits before extraction.
 
