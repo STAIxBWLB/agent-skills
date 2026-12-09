@@ -20,7 +20,7 @@ const PRIVATE_REFERENCE_RULES = [
   { label: "absolute home path", pattern: /\/Users\//, level: "warn" },
   { label: "workspace path", pattern: /~\/workspace/, level: "warn" },
   { label: "workspace _meta/ path", pattern: /\b_meta\//, level: "warn" },
-  { label: "secrets directory", pattern: /\.maru\/secrets/, level: "warn" },
+  { label: "secrets directory", pattern: /(?:\.maru\/secrets|\.agenthub\/suite\/secrets)/, level: "warn" },
   // Generic on purpose: this public repo should not name the owner's domains.
   { label: "email address", pattern: /[\w.%+-]+@[\w-]+(\.[\w-]+)*\.[A-Za-z]{2,}/, level: "warn" },
 ];
