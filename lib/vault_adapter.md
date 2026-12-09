@@ -104,19 +104,25 @@ Each field is two spaces apart; `project` is a registry id or `-` when unclassif
 
 ## Summary To Vault Fields
 
-When promoting a source summary into a vault note, copy source-derived fields instead of regenerating them:
+When promoting a source summary into a vault note, copy source-derived fields instead of regenerating them. A missing or invalid field is resolved from evidence, or recommended, as described below the table:
 
 | Vault note field | Source summary field | Rule |
 |---|---|---|
-| `description` | `description` | Required, non-empty, concise |
+| `description` | `description` | Required, 10-200 chars, not equal to the title |
 | `domain` | `domain` | Required, workspace-defined domain enum |
 | `topics` | `topics` | Required, at least one wiki link, **and every `[[target]]` must already exist as a MOC note in vault** (MOC = note where `type: moc` or a domain hub like `projects.md`, `research.md`, `operations.md`, `teaching.md`, `people.md`, `ai-practice.md`). |
 | `source` | `source` | Preserve source identity |
 | `project` | `project` | Map via project registry when available |
 
-When `description`, `domain`, or `topics` is missing or invalid, resolve it from cited evidence (registry match, source path and document type, `vmem_mocs`, source text): write a value only when one candidate is supported and no other is, write it back to the source frontmatter, and report it with its basis. `topics` takes only MOCs confirmed by `vmem_mocs` (the registry `vault_note` if it is a MOC, else its validated MOC topics, else the matching domain hub); `description` is one sentence from the source's stated purpose or outcome. When two or more candidates remain or none is supported, write nothing for that source: present up to 3 ranked candidates per field with their basis, ask the user to choose or type another, and continue the other sources. Never write a blank or unsupported value, and validate again after user edits. expect: vmem refuses a missing `description`, `type` or `domain`, an enum value outside the vocabulary, and a `topics` entry that is not an existing MOC.
+If a required field is missing or invalid, resolve it from cited evidence before writing:
 
-**MOC enforcement on `topics`**: `topics` carries hub navigation only. Concept/keyword tags (e.g., `credit-recognition`, `partnership-mapping`, `duty-model`) belong in body text, not in `topics`. vmem refuses a `topics` entry that does not resolve to an existing MOC. If a needed MOC does not exist, recommend instead of writing: offer ranked existing MOCs (domain hub first) or creating one, which happens separately with a `vmem_create type: moc` call on the user's instruction, never implicitly by an extract. Never silently copy unknown wiki-links from summary.md into vault notes.
+- `domain`: registry match (`vault_note` domain or registry category), source path, document type, then content.
+- `topics`: MOCs confirmed by `vmem_mocs` only: the registry `vault_note` if it is a MOC, else its validated MOC topics, else the matching domain hub.
+- `description`: one sentence from the source's stated purpose or outcome, 10-200 chars, not equal to the title.
+
+A value is resolved only when exactly one candidate is supported and no other is. Write resolved values back into the source frontmatter (the work file) and report each value with its basis. When two or more candidates remain, or none is supported, write nothing for that source: present up to 3 ranked candidates per field with their basis, let the user choose (or type another), and continue other sources meanwhile. Log the unresolved source as `failed: fields-unresolved: <field list>`. Never write blank or unsupported values. expect: vmem refuses a missing `description`, `type` or `domain`, an enum value outside the vocabulary, and a `topics` entry that is not an existing MOC.
+
+**MOC enforcement on `topics`**: `topics` carries hub navigation only. Concept/keyword tags (e.g., `credit-recognition`, `partnership-mapping`, `duty-model`) belong in body text, not in `topics`. vmem refuses a `topics` entry that does not resolve to an existing MOC. If a needed MOC does not exist, do not write that topic: recommend an existing MOC, or a new MOC that is created separately with a `vmem_create type: moc` call on the user's instruction, never implicitly by an extract. Never silently copy unknown wiki-links from summary.md into vault notes.
 
 ## Project Registry Pattern
 
