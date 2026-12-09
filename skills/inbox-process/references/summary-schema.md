@@ -6,7 +6,7 @@ by exactly these sections:
 ```markdown
 ---
 title: <original title>
-description: <one sentence, 200 chars max>
+description: <one sentence, 10-200 chars, not equal to the title>
 source: <work-relative source or inbox item id>
 received: YYYY-MM-DD
 type: regulation|report|plan|proposal|memo|guide|form|presentation|letter|data|transcript|message
