@@ -8,7 +8,7 @@ All notable changes to Agent Skills and the historical skill bundle are document
 
 ### Changed
 
-- `meeting-notes`, `inbox-process` and the shared vault adapter fill a missing `description`, `domain` or `topics` from cited evidence when one value is supported, and otherwise offer up to 3 ranked candidates for the user to choose, instead of stopping. When the vault lookup itself is unavailable, they name the recovery step (restore vault access, repeat `vmem_mocs`) instead. No MOC is created implicitly and `topics` takes existing MOCs only (#211).
+- `meeting-notes`, `inbox-process` and the shared vault adapter fill a missing `description`, `domain` or `topics` from cited evidence when one value is supported, and otherwise offer up to 3 ranked candidates for the user to choose, instead of stopping. When `meeting-notes` cannot reach the vault MOC lookup, it names the recovery step (restore vault access, repeat `vmem_mocs`) instead. No MOC is created implicitly and `topics` takes existing MOCs only (#211).
 - `lib/vault_adapter.md` §Summary To Vault Fields matches vault-mem 0.24.1, and an inbox summary `description` is 10-200 chars and differs from the title, as `vault-extract` requires (#211).
 
 ### Fixed
