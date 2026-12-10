@@ -4,6 +4,17 @@ All notable changes to Agent Skills and the historical skill bundle are document
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-10
+
+### Changed
+
+- `meeting-notes`, `inbox-process` and the shared vault adapter fill a missing `description`, `domain` or `topics` from cited evidence when one value is supported, and otherwise offer up to 3 ranked candidates for the user to choose, instead of stopping. When `meeting-notes` cannot reach the vault MOC lookup, it names the recovery step (restore vault access, repeat `vmem_mocs`) instead. No MOC is created implicitly and `topics` takes existing MOCs only (#211).
+- `lib/vault_adapter.md` §Summary To Vault Fields matches vault-mem 0.24.1, and an inbox summary `description` is 10-200 chars and differs from the title, as `vault-extract` requires (#211).
+
+### Fixed
+
+- `make skills-verify` warns on the `asuite` secrets store path `.agenthub/suite/secrets` as well as `.maru/secrets` (#213).
+
 ## [0.2.3] - 2026-12-05
 
 ### Changed
