@@ -4,10 +4,31 @@
 
 ## Install
 
-Install Bun 1.4.4 or later, then install the package after its first npm release.
+Use Bun 1.4.4 or later and choose one route.
+
+### Standalone install
 
 ```sh
 npm install -g @staix/agent-skills
+askill help
+```
+
+### Install with asuite
+
+With [Agent Suite](https://github.com/STAIxBWLB/agent-suite#install) on macOS or Linux, preview the selection, then install and check which executable your shell finds.
+
+```sh
+asuite install askill --dry-run
+asuite install askill
+command -v askill
+askill help
+```
+
+Keep `$HOME/.local/bin` on `PATH`. If another copy takes precedence, check its location before updating. Use `asuite update askill` for the Suite-managed copy. Installing the CLI leaves skill selection and host links to `askill setup`.
+
+### Inspect bundled skills
+
+```sh
 askill list
 askill capabilities --json
 askill resolve yunmun --json
