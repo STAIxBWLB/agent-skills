@@ -3,6 +3,8 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  # A manual run only builds and checks the executables. It never publishes or changes a release.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -14,6 +16,7 @@ concurrency:
 jobs:
   validate:
     name: Validate release tarball
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     outputs:
@@ -77,10 +80,77 @@ jobs:
           path: ${{ runner.temp }}/askill-release/
           if-no-files-found: error
 
+  build-executable:
+    name: Build ${{ matrix.target }}
+    needs: validate
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || needs.validate.result == 'success') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            target: aarch64-apple-darwin
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.5.0
+      - run: pnpm install --frozen-lockfile
+      - name: Compare the executable with the npm entry
+        run: bun scripts/aot-measure.ts --check
+      - name: Build and verify the archive
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          case "$(uname -s)-$(uname -m):$TARGET" in
+            Darwin-arm64:aarch64-apple-darwin|Linux-x86_64:x86_64-unknown-linux-gnu) ;;
+            *) echo "This $(uname -s) $(uname -m) runner cannot build $TARGET. Correct the os of that target in the build-executable matrix." >&2; exit 1 ;;
+          esac
+          version=$(jq -er '.version' package.json)
+          name="askill-v$version-$TARGET"
+          mkdir "$RUNNER_TEMP/assets" "$RUNNER_TEMP/unpacked"
+          bun compile bin/askill.ts --outfile "$RUNNER_TEMP/askill"
+          cd "$RUNNER_TEMP/assets"
+          COPYFILE_DISABLE=1 tar -czf "$name.tar.gz" -C "$RUNNER_TEMP" askill
+          shasum -a 256 "$name.tar.gz" > "$name.sha256"
+          entries=$(tar -tzf "$name.tar.gz")
+          if [[ "$entries" != askill ]]; then
+            echo "$name.tar.gz must hold one file, askill, but holds: $entries. Correct the tar command in this step." >&2
+            exit 1
+          fi
+          tar -xzf "$name.tar.gz" -C "$RUNNER_TEMP/unpacked"
+          actual=$("$RUNNER_TEMP/unpacked/askill" --version)
+          if [[ "$actual" != "$version" ]]; then
+            echo "The packaged askill reports version $actual, but package.json has $version. Build from the tagged commit and rerun this job." >&2
+            exit 1
+          fi
+          echo "$name.tar.gz holds askill $actual"
+          cat "$name.sha256"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: executable-${{ matrix.target }}
+          path: ${{ runner.temp }}/assets/
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+
   publish:
     name: Publish validated tarball using npm OIDC
     needs: validate
-    if: github.repository == 'STAIxBWLB/agent-skills' && vars.NPM_PUBLISH_ENABLED == 'true'
+    if: github.event_name == 'push' && github.repository == 'STAIxBWLB/agent-skills' && vars.NPM_PUBLISH_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: npm-production
@@ -107,7 +177,9 @@ jobs:
 
   github-release:
     name: Publish the GitHub release
-    needs: publish
+    needs: [publish, build-executable]
+    # A failed executable build does not hold back the notes of a version npm already has.
+    if: ${{ !cancelled() && github.event_name == 'push' && needs.publish.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -167,3 +239,26 @@ jobs:
             gh release create "$tag" "$dir/$RELEASE_ARCHIVE" "$dir/SHA256SUMS" --repo "$GITHUB_REPOSITORY" \
               --verify-tag --title "$tag" --notes-file "$dir/release-notes.md" "${flags[@]}"
           fi
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        if: needs.build-executable.result == 'success'
+        with:
+          pattern: executable-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/executables/
+      - name: Attach the executables and their checksums
+        if: needs.build-executable.result == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/executables"
+          files=()
+          for target in aarch64-apple-darwin x86_64-unknown-linux-gnu; do
+            name="askill-$GITHUB_REF_NAME-$target"
+            if ! shasum -a 256 -c "$name.sha256"; then
+              echo "$name.tar.gz is missing or does not match its checksum. Rerun the build-executable jobs, then this job." >&2
+              exit 1
+            fi
+            files+=("$name.tar.gz" "$name.sha256")
+          done
+          gh release upload "$GITHUB_REF_NAME" "${files[@]}" --repo "$GITHUB_REPOSITORY" --clobber

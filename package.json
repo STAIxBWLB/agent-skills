@@ -21,7 +21,7 @@
     "bun": ">=1.4.4"
   },
   "scripts": {
-    "check": "tsc --noEmit && bun test && make skills-verify && bun scripts/package-smoke.ts"
+    "check": "tsc --noEmit && bun check --aot bin/askill.ts && bun test && make skills-verify && bun scripts/package-smoke.ts"
   },
   "dependencies": {
     "@staix/agent-hosts": "0.7.0",

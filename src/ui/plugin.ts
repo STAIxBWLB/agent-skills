@@ -5,10 +5,10 @@ import { lstatSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { ActionResult, ConsoleContext, ConsolePanelManifest, ConsolePlugin, ConsoleProvider, InboxItem } from "@staix/agent-console/contract";
 import { name, version } from "../../package.json";
-import { PACKAGE_ROOT } from "../console.ts";
 import { runDoctor } from "../doctor.ts";
 import { checkEnv } from "../env.ts";
 import { AskillError, homePaths, shellQuote, skillsHome } from "../home.ts";
+import { packageRoot } from "../package-root.ts";
 import { applySetup, planSetup, readActive, readReceipts, rowNext, setupCommand, skillHosts, undoSetup, type SetupRow } from "../setup.ts";
 import { activeCatalog, loadSources, sourceDirty } from "../sources.ts";
 
@@ -101,7 +101,7 @@ async function openProvider(ctx: ConsoleContext, env: Readonly<Record<string, st
     // skillsHome so the ~/.maru guard and the relative-path refusal apply here as on the CLI.
     const skillsEnv = { ...env, AGENTHUB_HOME: ctx.home };
     const homeNow = () => skillsHome(skillsEnv);
-    const root = PACKAGE_ROOT;
+    const root = packageRoot();
     const assets = { js: await asset("./panel.js"), css: await asset("./panel.css") };
 
     function inbox(home: string): InboxItem[] {

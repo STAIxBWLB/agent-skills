@@ -7,6 +7,8 @@ All notable changes to Agent Skills and the historical skill bundle are document
 ### Added
 
 - `askill resolve <name> --identity` prints the skill ID, tier and SHA-256 of the resolved `SKILL.md` bytes, with no paths in the output or its errors. The default `resolve` response is unchanged (#225).
+- GitHub releases carry a compiled `askill` for macOS on Apple silicon and Linux x64, with SHA-256 checksums. The executable reads the skills from the npm package of the same version installed beside it, as Agent Suite lays them out. Without that package, commands that need the skills stop with `package_root` and write nothing. The npm package and its entry are unchanged (#224).
+- `askill --version` prints the version, or name and version with `--json` (#224).
 
 ### Changed
 
