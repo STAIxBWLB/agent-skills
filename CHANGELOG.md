@@ -4,6 +4,8 @@ All notable changes to Agent Skills and the historical skill bundle are document
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-25
+
 ### Added
 
 - `askill resolve <name> --identity` prints the skill ID, tier and SHA-256 of the resolved `SKILL.md` bytes, with no paths in the output or its errors. The default `resolve` response is unchanged (#225).
