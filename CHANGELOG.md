@@ -4,6 +4,10 @@ All notable changes to Agent Skills and the historical skill bundle are document
 
 ## [Unreleased]
 
+### Added
+
+- `askill resolve <name> --identity` prints the skill ID, tier and SHA-256 of the resolved `SKILL.md` bytes, with no paths in the output or its errors. The default `resolve` response is unchanged (#225).
+
 ### Changed
 
 - `lib/vault_adapter.md` §Summary To Vault Fields matches vault-mem 0.25.0: a vault `description` is a nonblank string of 1-200 Unicode code points, distinct from the note title, H1 and filename stem, and a value the user chooses or types passes `vmem_check` again before it is written (#220).

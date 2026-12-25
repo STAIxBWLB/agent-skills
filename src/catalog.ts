@@ -1,8 +1,13 @@
+import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 
 /** `core` is the bundled package; the other tiers are registered sources (`askill source add`). */
 export type SourceTier = "core" | "core-override" | "private" | "local";
+
+/** Keys the digest of the bytes the loader read; a symbol keeps it out of every JSON response. */
+export const INSTRUCTION_SHA256 = Symbol("instruction-sha256");
+export const sha256 = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
 
 export interface CatalogSkill {
   name: string;
@@ -17,6 +22,7 @@ export interface CatalogSkill {
   next?: string;
   skillMd: string;
   dir: string;
+  [INSTRUCTION_SHA256]?: string;
 }
 
 export interface Catalog {
@@ -27,12 +33,15 @@ interface ManifestSkill { name: string; path: string; tags?: string[] }
 
 const CORE_FIX = "; run `make skills-verify` in the package root, or reinstall @staix/agent-skills";
 
-function readSkill(listed: string, name: string, fix: string): { skillMd: string; description: string } {
+function readSkill(listed: string, name: string, fix: string): { description: string; file: Pick<CatalogSkill, "skillMd" | "dir" | typeof INSTRUCTION_SHA256> } {
   let skillMd: string;
+  let digest: string;
   let metadata: { name?: unknown; description?: unknown } | null;
   try {
     skillMd = realpathSync(listed);
-    const text = readFileSync(skillMd, "utf8");
+    const bytes = readFileSync(skillMd);
+    digest = sha256(bytes);
+    const text = bytes.toString("utf8");
     const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(text)?.[1];
     if (frontmatter === undefined) throw new Error("missing frontmatter");
     metadata = Bun.YAML.parse(frontmatter) as typeof metadata;
@@ -45,7 +54,7 @@ function readSkill(listed: string, name: string, fix: string): { skillMd: string
   if (typeof metadata.description !== "string" || !metadata.description.trim()) {
     throw new Error(`Invalid description in ${skillMd}: description is missing${fix}`);
   }
-  return { skillMd, description: metadata.description.trim() };
+  return { description: metadata.description.trim(), file: { skillMd, dir: dirname(skillMd), [INSTRUCTION_SHA256]: digest } };
 }
 
 function readManifest(manifestPath: string, fix: string): ManifestSkill[] {
@@ -67,8 +76,8 @@ function readManifest(manifestPath: string, fix: string): ManifestSkill[] {
 export function loadCatalog(root: string, source = "core", tier: SourceTier = "core"): Catalog {
   const fix = tier === "core" ? CORE_FIX : `; run \`make skills-verify\` in ${root}`;
   const skills = readManifest(resolve(root, "manifest.json"), fix).map(({ name, path, tags = [] }): CatalogSkill => {
-    const { skillMd, description } = readSkill(resolve(root, path, "SKILL.md"), name, fix);
-    return { name, description, tags, source, tier, installable: true, skillMd, dir: dirname(skillMd) };
+    const { description, file } = readSkill(resolve(root, path, "SKILL.md"), name, fix);
+    return { name, description, tags, source, tier, installable: true, ...file };
   });
   return { skills };
 }
@@ -83,8 +92,8 @@ export function loadSourceDir(dir: string, source: string, tier: SourceTier): Ca
   const fix = `; fix the skill, or remove the source with \`askill source remove ${source} --apply\``;
   if (existsSync(join(dir, "SKILL.md"))) {
     const name = basename(dir);
-    const { skillMd, description } = readSkill(join(dir, "SKILL.md"), name, fix);
-    return { skills: [{ name, description, tags: [], source, tier, installable: true, skillMd, dir: dirname(skillMd) }] };
+    const { description, file } = readSkill(join(dir, "SKILL.md"), name, fix);
+    return { skills: [{ name, description, tags: [], source, tier, installable: true, ...file }] };
   }
   let entries: string[];
   try {
@@ -96,8 +105,8 @@ export function loadSourceDir(dir: string, source: string, tier: SourceTier): Ca
   for (const entry of entries) {
     const listed = join(dir, entry, "SKILL.md");
     if (entry.startsWith(".") || !existsSync(listed)) continue;
-    const { skillMd, description } = readSkill(listed, entry, fix);
-    skills.push({ name: entry, description, tags: [], source, tier, installable: true, skillMd, dir: dirname(skillMd) });
+    const { description, file } = readSkill(listed, entry, fix);
+    skills.push({ name: entry, description, tags: [], source, tier, installable: true, ...file });
   }
   return { skills };
 }
