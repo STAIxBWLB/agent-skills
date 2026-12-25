@@ -176,8 +176,8 @@ importers:
   .:
     dependencies:
       '@staix/agent-hosts':
-        specifier: 0.7.0
-        version: 0.7.0
+        specifier: 0.7.1
+        version: 0.7.1
       '@staix/cli-output':
         specifier: 0.1.7
         version: 0.1.7
@@ -199,8 +199,8 @@ packages:
     engines: {bun: '>=1.4.2'}
     hasBin: true
 
-  '@staix/agent-hosts@0.7.0':
-    resolution: {integrity: sha512-cJjDGolr9oln9Ot52ljQlo7OM/1tmN+coFv67cih5yGLYvJcgkzVfUiXkcgffIswwxfLdvqOfkCVD4Zep8uLcg==}
+  '@staix/agent-hosts@0.7.1':
+    resolution: {integrity: sha512-Od3hdf3SBOLDydhXIftTK0XtwrKMxyPzr3Zy46gTk7e8VtBuR79bKhONU6T2MvYNZjjzgnhYrxJiLHb0O3ofZw==}
     engines: {bun: '>=1.4.4'}
 
   '@staix/cli-output@0.1.7':
@@ -231,7 +231,7 @@ snapshots:
 
   '@staix/agent-console@0.2.0': {}
 
-  '@staix/agent-hosts@0.7.0': {}
+  '@staix/agent-hosts@0.7.1': {}
 
   '@staix/cli-output@0.1.7': {}
 
