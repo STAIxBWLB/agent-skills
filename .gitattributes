@@ -1,0 +1,2 @@
+# scripts/check-agents-size.mjs counts these bytes; CRLF would add one per line.
+AGENTS.md text eol=lf

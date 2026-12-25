@@ -74,6 +74,7 @@ Run `bun run check` from the repository root before every PR. It includes
 `skills-verify ok: <N> skills, <M> tracked files`,
 `npm-pack-json self-test ok`, then
 `check-vmem-tools: ok (vmem <version>, <N> tools, <M> bundle files)`, then
+`check-agents-size ok: <N> of 12000 bytes` and its self-test, then
 `release-prepare self-test ok`,
 `release-tag-check self-test ok` and `release-notes self-test ok`, then
 `ok` from `check_active_env.sh`. Private-reference and host-compat warnings
