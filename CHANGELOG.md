@@ -4,6 +4,10 @@ All notable changes to Agent Skills and the historical skill bundle are document
 
 ## [Unreleased]
 
+### Changed
+
+- askill needs Bun 1.5.0 or later (`engines.bun`), the version CI and the release workflow now run (#222).
+
 ## [0.3.0] - 2026-12-25
 
 ### Added
@@ -14,7 +18,6 @@ All notable changes to Agent Skills and the historical skill bundle are document
 
 ### Changed
 
-- askill needs Bun 1.5.0 or later (`engines.bun`), the version CI and the release workflow now run (#222).
 - `@staix/cli-output` is pinned to 0.1.7 instead of `^0.1.4`, so the npm entry and the compiled `askill` carry the same version (#224).
 - `lib/vault_adapter.md` §Summary To Vault Fields matches vault-mem 0.25.0: a vault `description` is a nonblank string of 1-200 Unicode code points, distinct from the note title, H1 and filename stem, and a value the user chooses or types passes `vmem_check` again before it is written (#220).
 
