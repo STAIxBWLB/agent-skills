@@ -45,18 +45,18 @@ function must(command: string[], cwd: string, env: Record<string, string | undef
 const app = join(stage, "app");
 const installed = join(app, "node_modules", pkg.name);
 mkdirSync(app);
-// The executable bundles the checkout's dependencies. The JIT entry gets the same versions, or a newer release inside a
-// range would put different code on each side.
+// The executable bundles the checkout's dependencies, and a user's install takes what package.json allows. The two must
+// agree, which exact versions in package.json ensure.
 const versionIn = (dir: string, dep: string): string => JSON.parse(readFileSync(join(dir, "node_modules", dep, "package.json"), "utf8")).version;
 const dependencies = Object.fromEntries(Object.keys(pkg.dependencies).map((dep) => [dep, versionIn(ROOT, dep)]));
-writeFileSync(join(app, "package.json"), JSON.stringify({ name: "askill-aot-measure", private: true, overrides: dependencies }));
+writeFileSync(join(app, "package.json"), JSON.stringify({ name: "askill-aot-measure", private: true }));
 const packed = Bun.spawnSync(["npm", "pack", "--json", "--ignore-scripts", "--pack-destination", stage], { cwd: ROOT, stdout: "pipe", stderr: "pipe" });
 if (packed.exitCode !== 0) throw new Error(`npm pack exited ${packed.exitCode}: ${packed.stderr.toString()}`);
 must(["npm", "install", "--ignore-scripts", "--no-audit", "--no-fund", "--package-lock=false",
   join(stage, parsePackJson(packed.stdout.toString(), pkg.name).filename)], app);
 for (const [dep, wanted] of Object.entries(dependencies)) {
   const actual = versionIn(app, dep);
-  if (actual !== wanted) throw new Error(`the JIT install has ${dep} ${actual}, but the checkout builds with ${wanted}; run pnpm install --frozen-lockfile and try again`);
+  if (actual !== wanted) throw new Error(`the JIT install has ${dep} ${actual}, but the checkout builds with ${wanted}; pin ${dep} to one exact version in package.json, run pnpm install and try again`);
 }
 
 // Built from the real source and moved into the asuite layout, away from the build tree so nothing can resolve against it.
@@ -230,6 +230,7 @@ const FREE = [["--version"], ["--help"], ["manifest", "--json"], ["capabilities"
 const REFUSED = [
   ["list"], ["resolve", SKILL], ["resolve", SKILL, "--identity"], ["doctor"], ["env", "check"], ["env", "sync"], ["env", "sync", "--apply"],
   ["setup", "claude"], ["setup", "claude", "--apply"], ["setup", "console"], ["setup", "console", "--apply"],
+  ["setup", "console", "--undo"],
 ];
 // The missing package is reported first, also when AGENTHUB_HOME is unusable.
 const badHome: Fixture = { ...loneFx, env: { ...loneFx.env, AGENTHUB_HOME: "relative" } };
@@ -241,8 +242,8 @@ const alone = [
   let actual: string | undefined;
   try { actual = JSON.parse(obs.stderr).code; } catch { /* no JSON error on stderr */ }
   const ok = code === undefined ? obs.status === 0 : obs.status === 1 && actual === code && obs.stdout === "" && obs.written.length === 0;
-  if (!ok) problems.push(`askill ${args.join(" ")} without its package${fx === badHome ? " and with a relative AGENTHUB_HOME" : ""}: exit ${obs.status}, wrote ${obs.written.length} files: ${(obs.stderr || obs.stdout).trim().slice(0, 240)}`);
-  return { call: `${args.join(" ")}${fx === badHome ? " (relative AGENTHUB_HOME)" : ""}`, code, obs };
+  if (!ok) problems.push(`askill ${args.join(" ")} without its package${fx === badHome ? " and with a relative AGENTHUB_HOME" : ""}: exit ${obs.status} ${actual ?? "without a code"}, expected ${code === undefined ? "exit 0" : `exit 1 ${code}`}, wrote ${obs.written.length} files: ${(obs.stderr || obs.stdout).trim().slice(0, 240)}`);
+  return { call: `${args.join(" ")}${fx === badHome ? " (relative AGENTHUB_HOME)" : ""}`, expected: code, actual, obs };
 });
 
 if (flags.check) {
@@ -312,7 +313,7 @@ for (const [op, { jit, aot: compiled }] of Object.entries(samples)) {
 lines.push("", "bun check --aot:", "", "```", checkText, "```", "", "Equivalence, JIT against the executable:", "");
 for (const { call: name, differs, jit } of equivalence) lines.push(`- \`askill ${name}\`: ${differs.join(", ") || "same"} (exit ${jit.status})`);
 lines.push(`- timed calls: ${timedMismatch.join("; ") || "all same"}`, "", "Without the package beside it:", "");
-for (const { call: name, code, obs } of alone) lines.push(`- \`askill ${name}\`: exit ${obs.status}${code ? ` ${code}` : ""}, ${obs.written.length} files written`);
+for (const { call: name, actual, obs } of alone) lines.push(`- \`askill ${name}\`: exit ${obs.status}${actual ? ` ${actual}` : ""}, ${obs.written.length} files written`);
 if (problems.length) lines.push("", "Problems:", "", ...problems.map((problem) => `- ${problem}`));
 console.log(lines.join("\n"));
 

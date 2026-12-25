@@ -26,7 +26,7 @@
   },
   "dependencies": {
     "@staix/agent-hosts": "0.7.0",
-    "@staix/cli-output": "^0.1.4"
+    "@staix/cli-output": "0.1.7"
   },
   "repository": {
     "type": "git",

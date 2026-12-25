@@ -12,6 +12,7 @@ All notable changes to Agent Skills and the historical skill bundle are document
 
 ### Changed
 
+- `@staix/cli-output` is pinned to 0.1.7 instead of `^0.1.4`, so the npm entry and the compiled `askill` carry the same version (#224).
 - `lib/vault_adapter.md` §Summary To Vault Fields matches vault-mem 0.25.0: a vault `description` is a nonblank string of 1-200 Unicode code points, distinct from the note title, H1 and filename stem, and a value the user chooses or types passes `vmem_check` again before it is written (#220).
 
 ## [0.2.4] - 2026-12-10

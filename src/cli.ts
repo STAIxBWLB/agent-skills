@@ -261,12 +261,12 @@ export async function main(argv: string[]): Promise<number> {
         if (values.apply && values.undo) return usageError(io, "--apply and --undo cannot be combined", command);
         if (args[0] === "console") {
           if (values.skills || values.retarget) return usageError(io, "setup console takes only --root, --apply, --undo and --json", command);
+          if (values.root === undefined) packageRoot(); // A missing package is reported before a bad AGENTHUB_HOME.
           if (values.undo) {
             const result = undoConsole({ family: familyHome(), root: values.root });
             report.header("askill", "Console undo").kv([["Registration", result.file], ["Change", result.change], ["Reason", result.reason ?? ""]], 2, { omitEmpty: true });
             return out(result);
           }
-          if (values.root === undefined) packageRoot(); // A missing package is reported before a bad AGENTHUB_HOME.
           const plan = planConsole({ family: familyHome(), root: values.root });
           if (!values.apply) {
             report.header("askill", "Console preview").kv([["Registration", plan.file], ["Module", plan.module], ["Change", plan.change]]);
