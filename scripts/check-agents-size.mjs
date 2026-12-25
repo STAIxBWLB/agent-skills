@@ -18,9 +18,9 @@ const join = (personal, root) =>
 const problem = (text) => {
   const excess = over(text, BUDGET);
   if (!excess) return null;
-  const crs = text.split("\r").length - 1;
+  const crs = text.split("\r\n").length - 1; // Git keeps a CR that has no LF after it
   const next = crs >= excess
-    ? `the working copy holds ${crs} CR bytes that Git does not commit; convert the file to LF line endings`
+    ? `the working copy has ${crs} CRLF line endings, whose CR bytes Git does not commit; convert the file to LF line endings`
     : "shorten the text outside the AGENT_HUB markers, or raise the budget with the owner's approval";
   return `check-agents-size: AGENTS.md is ${excess} bytes over its ${BUDGET}-byte budget; ${next}`;
 };
@@ -35,8 +35,9 @@ if (process.argv[2] === "--self-test") {
   assert.equal(over("가".repeat(BUDGET / 3), BUDGET), 0, "the budget itself passes");
   assert.equal(over(`${"가".repeat(BUDGET / 3)}x`, BUDGET), 1, "the budget counts UTF-8 bytes");
   assert.equal(problem("x\n".repeat(BUDGET / 2)), null, "LF text at the budget passes");
-  assert.match(problem("x\r\n".repeat(BUDGET / 2)), /CR bytes/, "CRLF is named when it alone breaks the budget");
+  assert.match(problem("x\r\n".repeat(BUDGET / 2)), /CRLF line endings/, "CRLF is named when it alone breaks the budget");
   assert.match(problem(`${"x".repeat(BUDGET)}yy\r\n`), /shorten the text/, "text that is too long without its CRs is told to shrink");
+  assert.match(problem("x\r".repeat(BUDGET / 2 + 1)), /shorten the text/, "a CR without an LF is committed, so it counts as text");
   console.log("check-agents-size self-test ok");
 } else {
   const message = problem(root);
