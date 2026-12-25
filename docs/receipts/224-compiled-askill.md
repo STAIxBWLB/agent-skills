@@ -1,8 +1,9 @@
 # Receipt: the compiled askill executable beside its npm package (#224)
 
-- Source: `3cefef5` (@staix/agent-skills 0.2.4), Bun 1.5.0 for both variants. JIT is `bun bin/askill.ts` from the package,
+- Source: `a56770b` (@staix/agent-skills 0.2.4), Bun 1.5.0 for both variants. JIT is `bun bin/askill.ts` from the package,
   packed and installed with npm. AOT is `bun compile bin/askill.ts` from the unmodified source, placed at
   `<stage>/app/compiled/askill` beside that installed package.
+- Both variants use `@staix/agent-hosts` 0.7.0 and `@staix/cli-output` 0.1.4, the versions in the lockfile.
 - Reproduce the pass or fail result with `bun scripts/aot-measure.ts --check`, and the timings with
   `bun scripts/aot-measure.ts --runs 21 --warmup 3`.
 - `docs/receipts/223-bun-compile.md` measured a patched copy, because the source could not run compiled then. This one
@@ -33,19 +34,19 @@ macOS arm64 (18 CPUs, executable 62.8 MB):
 
 | op | JIT wall | AOT wall | JIT CPU | AOT CPU | JIT peak RSS | AOT peak RSS | p50 wall change |
 |---|---|---|---|---|---|---|---|
-| `--help` | 18.1 / 19.5 | 10.6 / 11.7 | 20.2 / 21.3 | 8.5 / 9.7 | 25.6 / 26.0 | 18.5 / 18.5 | -42% |
-| `list` | 23.5 / 24.8 | 14.1 / 15.8 | 26.9 / 28.4 | 12.1 / 13.3 | 31.2 / 31.9 | 22.3 / 22.3 | -40% |
-| `resolve canva-deck` | 19.7 / 20.6 | 11.9 / 13.2 | 21.7 / 22.7 | 10.0 / 10.9 | 25.8 / 26.2 | 20.7 / 20.8 | -40% |
-| `doctor` | 56.0 / 61.8 | 46.9 / 59.5 | 52.9 / 58.4 | 38.4 / 47.9 | 31.0 / 31.5 | 23.7 / 23.7 | -16% |
+| `--help` | 19.3 / 23.3 | 11.2 / 14.0 | 21.1 / 24.8 | 8.9 / 11.0 | 25.5 / 26.0 | 18.5 / 18.5 | -42% |
+| `list` | 24.7 / 28.2 | 14.2 / 18.4 | 27.8 / 30.8 | 12.0 / 15.6 | 31.0 / 31.6 | 22.3 / 22.4 | -42% |
+| `resolve canva-deck` | 20.0 / 22.4 | 12.3 / 13.7 | 22.2 / 23.8 | 10.3 / 11.2 | 25.7 / 26.0 | 20.7 / 20.7 | -39% |
+| `doctor` | 53.6 / 58.0 | 45.2 / 50.1 | 51.0 / 53.1 | 36.4 / 41.7 | 31.3 / 31.6 | 23.7 / 23.8 | -16% |
 
 Linux x64 (224 CPUs, executable 79.9 MB):
 
 | op | JIT wall | AOT wall | JIT CPU | AOT CPU | JIT peak RSS | AOT peak RSS | p50 wall change |
 |---|---|---|---|---|---|---|---|
-| `--help` | 18.3 / 18.8 | 5.4 / 5.6 | 22.7 / 23.8 | 5.2 / 5.4 | 21.0 / 22.8 | 22.8 / 22.8 | -70% |
-| `list` | 24.5 / 25.3 | 9.2 / 9.6 | 31.6 / 32.2 | 8.9 / 9.2 | 28.0 / 28.0 | 26.3 / 26.3 | -62% |
-| `resolve canva-deck` | 18.6 / 19.1 | 6.4 / 6.7 | 21.9 / 22.5 | 6.1 / 6.4 | 21.0 / 21.0 | 24.5 / 24.5 | -66% |
-| `doctor` | 29.2 / 29.8 | 13.5 / 13.9 | 35.4 / 36.8 | 14.2 / 14.6 | 26.3 / 26.3 | 28.0 / 28.0 | -54% |
+| `--help` | 18.5 / 19.3 | 5.5 / 5.8 | 22.6 / 23.8 | 5.2 / 5.4 | 21.0 / 22.8 | 22.8 / 22.8 | -70% |
+| `list` | 24.8 / 25.6 | 9.4 / 10.7 | 32.1 / 32.9 | 9.1 / 10.2 | 28.0 / 28.0 | 26.3 / 26.3 | -62% |
+| `resolve canva-deck` | 18.9 / 19.4 | 6.7 / 7.6 | 22.3 / 23.2 | 6.3 / 7.3 | 21.0 / 21.0 | 24.5 / 24.5 | -65% |
+| `doctor` | 29.9 / 31.2 | 14.7 / 16.0 | 36.1 / 37.6 | 15.3 / 16.3 | 26.3 / 26.3 | 28.0 / 28.0 | -51% |
 
 `list` and `resolve` meet the 25% p50 criterion of #223 on both platforms.
 
