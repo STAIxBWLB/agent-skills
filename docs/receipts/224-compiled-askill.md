@@ -1,7 +1,7 @@
 # Receipt: the compiled askill executable beside its npm package (#224)
 
-- Source: `a56770b` (@staix/agent-skills 0.2.4), Bun 1.5.0 for both variants. JIT is `bun bin/askill.ts` from the package,
-  packed and installed with npm. AOT is `bun compile bin/askill.ts` from the unmodified source, placed at
+- Source: `6001bd8` (@staix/agent-skills 0.2.4), Bun 1.5.0 for both variants. JIT is `bun bin/askill.ts` from the package,
+  packed and installed with npm. AOT is `bun run build:compiled` from the unmodified source, placed at
   `<stage>/app/compiled/askill` beside that installed package.
 - Both variants use `@staix/agent-hosts` 0.7.0 and `@staix/cli-output` 0.1.4, the versions in the lockfile.
 - Reproduce the pass or fail result with `bun scripts/aot-measure.ts --check`, and the timings with
@@ -18,13 +18,16 @@ Exit 0 on both platforms, no type errors in 25 files, no warnings. The TS100172 
 
 `--check` exits 0 on macOS arm64 and Linux x64, with the same result for every call on both.
 
-- 30 calls match the JIT entry in output, exit status and files written: help, `list`, `resolve`, `env`, `doctor`,
+- 32 calls match the JIT entry in output, exit status and files written: help, `list`, `resolve`, `env`, `doctor`,
   `source`, `setup <host>` and `setup console` with preview, `--apply` and `--undo`, and the error cases.
+- Two of them take `AGENTHUB_HOME` only from a `.env` file in the working directory. AOT builds skip `.env` by default, so
+  `build:compiled` passes `--compile-autoload-dotenv`. Without it, `--check` fails because `source add` writes to
+  `~/.agenthub` instead.
 - The links that `setup claude --apply` creates lead to readable skill directories in the installed package, and
   `--undo` removes them.
 - Without the package beside it, `--version`, `--help`, `manifest`, `capabilities`, `source list` and
   `setup claude --undo` exit 0. `list`, `resolve`, `doctor`, `env`, `setup claude` and `setup console` exit 1 with
-  `package_root`. None of the 17 calls writes a file.
+  `package_root`, also when `AGENTHUB_HOME` is relative. None of the 28 calls writes a file.
 
 ## Timings
 
@@ -34,19 +37,19 @@ macOS arm64 (18 CPUs, executable 62.8 MB):
 
 | op | JIT wall | AOT wall | JIT CPU | AOT CPU | JIT peak RSS | AOT peak RSS | p50 wall change |
 |---|---|---|---|---|---|---|---|
-| `--help` | 19.3 / 23.3 | 11.2 / 14.0 | 21.1 / 24.8 | 8.9 / 11.0 | 25.5 / 26.0 | 18.5 / 18.5 | -42% |
-| `list` | 24.7 / 28.2 | 14.2 / 18.4 | 27.8 / 30.8 | 12.0 / 15.6 | 31.0 / 31.6 | 22.3 / 22.4 | -42% |
-| `resolve canva-deck` | 20.0 / 22.4 | 12.3 / 13.7 | 22.2 / 23.8 | 10.3 / 11.2 | 25.7 / 26.0 | 20.7 / 20.7 | -39% |
-| `doctor` | 53.6 / 58.0 | 45.2 / 50.1 | 51.0 / 53.1 | 36.4 / 41.7 | 31.3 / 31.6 | 23.7 / 23.8 | -16% |
+| `--help` | 17.3 / 18.1 | 10.2 / 10.7 | 19.3 / 20.3 | 8.1 / 8.8 | 25.5 / 26.0 | 18.5 / 18.5 | -41% |
+| `list` | 20.3 / 21.5 | 12.6 / 13.3 | 23.2 / 24.9 | 10.8 / 11.1 | 30.7 / 31.2 | 22.3 / 22.3 | -38% |
+| `resolve canva-deck` | 18.5 / 20.5 | 11.5 / 12.1 | 21.1 / 22.9 | 9.5 / 10.0 | 25.5 / 26.4 | 20.7 / 20.7 | -38% |
+| `doctor` | 53.5 / 58.1 | 41.8 / 48.3 | 50.8 / 55.0 | 34.1 / 39.0 | 31.1 / 31.6 | 23.7 / 23.7 | -22% |
 
 Linux x64 (224 CPUs, executable 79.9 MB):
 
 | op | JIT wall | AOT wall | JIT CPU | AOT CPU | JIT peak RSS | AOT peak RSS | p50 wall change |
 |---|---|---|---|---|---|---|---|
-| `--help` | 18.5 / 19.3 | 5.5 / 5.8 | 22.6 / 23.8 | 5.2 / 5.4 | 21.0 / 22.8 | 22.8 / 22.8 | -70% |
-| `list` | 24.8 / 25.6 | 9.4 / 10.7 | 32.1 / 32.9 | 9.1 / 10.2 | 28.0 / 28.0 | 26.3 / 26.3 | -62% |
-| `resolve canva-deck` | 18.9 / 19.4 | 6.7 / 7.6 | 22.3 / 23.2 | 6.3 / 7.3 | 21.0 / 21.0 | 24.5 / 24.5 | -65% |
-| `doctor` | 29.9 / 31.2 | 14.7 / 16.0 | 36.1 / 37.6 | 15.3 / 16.3 | 26.3 / 26.3 | 28.0 / 28.0 | -51% |
+| `--help` | 18.7 / 19.3 | 5.5 / 6.6 | 23.4 / 24.6 | 5.3 / 6.1 | 22.8 / 22.8 | 22.8 / 22.8 | -70% |
+| `list` | 24.6 / 25.4 | 9.3 / 10.0 | 31.6 / 33.1 | 9.0 / 9.6 | 28.0 / 28.0 | 26.3 / 26.3 | -62% |
+| `resolve canva-deck` | 18.8 / 19.4 | 6.7 / 7.0 | 21.9 / 22.9 | 6.4 / 6.8 | 21.0 / 21.0 | 24.5 / 24.5 | -64% |
+| `doctor` | 29.0 / 29.9 | 13.5 / 14.1 | 35.4 / 36.6 | 14.1 / 14.7 | 26.3 / 26.3 | 28.0 / 28.0 | -54% |
 
 `list` and `resolve` meet the 25% p50 criterion of #223 on both platforms.
 
