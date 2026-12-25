@@ -3,14 +3,16 @@
 Measurement only. Nothing in `src/`, `bin/` or the npm entry changed. The executables were built in a temporary stage
 outside the package, moved out of their build tree and deleted after the run.
 
-- Source: `fd34a55` (main after #227, Bun pin 1.5.0). The measured tree is `bdb5439`, which is that commit plus
-  `scripts/aot-measure.ts`.
+- Source: `fd34a55` (main after #227, Bun pin 1.5.0). The measured tree is `9c0bba7`, which is that commit plus
+  `scripts/aot-measure.ts` and this file.
 - Bun 1.5.0 for both variants. JIT is `bun bin/askill.ts` from the package, packed and installed with npm. AOT is
   `bun compile bin/askill.ts`.
 - The unchanged source cannot run a catalog command once compiled (T2), so the timed executable is built from a
   stage-only copy with one change in two places: the package root in `src/cli.ts` and `PACKAGE_ROOT` in
   `src/console.ts` become `<executable directory>/../node_modules/@staix/agent-skills`. Both variants then read the
   same installed package. The timings describe that copy, not a build of the current source.
+- Both variants use `@staix/agent-hosts` 0.7.0 and `@staix/cli-output` 0.1.4, the versions in the lockfile. The script
+  pins the JIT install to them and checks the result.
 - Fixture: an empty home per variant with its own `HOME` and `AGENTHUB_HOME`, a fake `vmem` that prints a version, and
   one registered source (a Git checkout with one skill). For the timed calls the catalog and the source are linked
   into the Claude skill root. PATH is the fixture bin plus `/usr/bin:/bin`.
@@ -64,23 +66,23 @@ reports its wall time, user plus system CPU time and peak RSS.
 
 Executable 62.8 MB. Other work was running on this machine.
 
-| op | JIT wall ms p50 / p95 | AOT wall ms p50 / p95 | JIT CPU ms p50 / p95 | AOT CPU ms p50 / p95 | JIT peak RSS MiB p50 / p95 | AOT peak RSS MiB p50 / p95 | p50 wall change | at least 25% lower |
+| op | JIT wall ms p50 / p95 | AOT wall ms p50 / p95 | JIT CPU ms p50 / p95 | AOT CPU ms p50 / p95 | JIT peak RSS MiB p50 / p95 | AOT peak RSS MiB p50 / p95 | p50 wall change | at least 25% lower, equivalent |
 |---|---|---|---|---|---|---|---|---|
-| `--help` | 15.3 / 16.5 | 8.9 / 9.8 | 16.5 / 18.2 | 7.1 / 8.2 | 25.2 / 25.5 | 18.5 / 18.6 | -42% | not gated |
-| `list` | 19.9 / 23.0 | 12.3 / 13.6 | 22.5 / 26.2 | 10.3 / 11.5 | 30.6 / 31.3 | 22.3 / 22.4 | -38% | met |
-| `resolve canva-deck` | 16.9 / 17.7 | 10.5 / 11.2 | 17.8 / 19.1 | 8.6 / 9.6 | 24.8 / 25.4 | 20.7 / 20.7 | -38% | met |
-| `doctor` | 48.2 / 52.6 | 41.0 / 45.0 | 44.8 / 49.2 | 33.3 / 36.3 | 30.6 / 31.0 | 23.7 / 23.8 | -15% | not gated |
+| `--help` | 17.9 / 20.7 | 10.3 / 12.4 | 19.7 / 23.5 | 8.3 / 10.3 | 25.5 / 26.2 | 18.5 / 18.6 | -43% | not gated |
+| `list` | 21.1 / 23.5 | 12.7 / 14.3 | 24.4 / 26.7 | 10.7 / 12.7 | 30.7 / 31.3 | 22.3 / 22.4 | -40% | met |
+| `resolve canva-deck` | 19.5 / 21.9 | 11.7 / 13.4 | 21.5 / 24.1 | 10.0 / 11.1 | 25.4 / 25.6 | 20.7 / 20.7 | -40% | met |
+| `doctor` | 56.5 / 61.4 | 43.5 / 47.0 | 52.2 / 57.1 | 35.7 / 38.0 | 31.0 / 31.3 | 23.7 / 23.8 | -23% | not gated |
 
 ### Linux x64 (224 CPUs, kernel 6.8, container)
 
 Executable 79.9 MB.
 
-| op | JIT wall ms p50 / p95 | AOT wall ms p50 / p95 | JIT CPU ms p50 / p95 | AOT CPU ms p50 / p95 | JIT peak RSS MiB p50 / p95 | AOT peak RSS MiB p50 / p95 | p50 wall change | at least 25% lower |
+| op | JIT wall ms p50 / p95 | AOT wall ms p50 / p95 | JIT CPU ms p50 / p95 | AOT CPU ms p50 / p95 | JIT peak RSS MiB p50 / p95 | AOT peak RSS MiB p50 / p95 | p50 wall change | at least 25% lower, equivalent |
 |---|---|---|---|---|---|---|---|---|
-| `--help` | 18.5 / 19.0 | 5.7 / 6.2 | 23.0 / 24.0 | 5.4 / 6.0 | 21.0 / 22.8 | 22.8 / 22.8 | -69% | not gated |
-| `list` | 24.8 / 25.7 | 9.7 / 10.4 | 31.5 / 33.1 | 9.4 / 10.1 | 28.0 / 28.0 | 26.3 / 26.3 | -61% | met |
-| `resolve canva-deck` | 19.3 / 19.8 | 6.9 / 7.1 | 22.5 / 23.4 | 6.5 / 6.8 | 21.0 / 21.0 | 24.5 / 24.5 | -64% | met |
-| `doctor` | 29.6 / 30.4 | 14.9 / 16.2 | 35.9 / 37.3 | 15.4 / 16.4 | 26.3 / 26.3 | 28.0 / 28.0 | -50% | not gated |
+| `--help` | 18.5 / 19.3 | 5.5 / 5.9 | 22.9 / 23.9 | 5.3 / 5.6 | 22.8 / 22.8 | 22.8 / 22.8 | -70% | not gated |
+| `list` | 24.5 / 25.6 | 9.3 / 10.3 | 31.3 / 32.3 | 9.0 / 9.8 | 28.0 / 28.0 | 26.3 / 26.3 | -62% | met |
+| `resolve canva-deck` | 18.5 / 18.9 | 6.5 / 6.9 | 21.6 / 22.3 | 6.2 / 6.5 | 21.0 / 21.0 | 24.5 / 24.5 | -65% | met |
+| `doctor` | 29.0 / 30.0 | 13.7 / 15.0 | 35.2 / 36.9 | 14.4 / 15.5 | 26.3 / 26.3 | 28.0 / 28.0 | -53% | not gated |
 
 ## Equivalence (AC4)
 
@@ -100,7 +102,7 @@ At least 25% lower p50 wall for `list` and `resolve <skill>` on both platforms, 
 
 | op | macOS arm64 | Linux x64 |
 |---|---|---|
-| `list` | -38%, met | -61%, met |
-| `resolve <skill>` | -38%, met | -64%, met |
+| `list` | -40%, met | -62%, met |
+| `resolve <skill>` | -40%, met | -65%, met |
 | equivalence, stage copy | holds | holds |
 | equivalence, unchanged source | fails | fails |
