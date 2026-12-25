@@ -15,6 +15,16 @@ const over = (text, limit) => Math.max(0, Buffer.byteLength(text) - limit);
 const join = (personal, root) =>
   `# Instructions from ~/.agent/AGENTS.md\n\n${personal}\n\n--- project-doc ---\n\n# Instructions from ./AGENTS.md\n\n${root}`;
 
+const problem = (text) => {
+  const excess = over(text, BUDGET);
+  if (!excess) return null;
+  const crs = text.split("\r").length - 1;
+  const next = crs >= excess
+    ? `the working copy holds ${crs} CR bytes that Git does not commit; convert the file to LF line endings`
+    : "shorten the text outside the AGENT_HUB markers, or raise the budget with the owner's approval";
+  return `check-agents-size: AGENTS.md is ${excess} bytes over its ${BUDGET}-byte budget; ${next}`;
+};
+
 // .gitattributes pins AGENTS.md to LF, so these are the committed bytes on every checkout.
 const root = readFileSync(new URL("../AGENTS.md", import.meta.url), "utf8");
 
@@ -24,11 +34,14 @@ if (process.argv[2] === "--self-test") {
   assert.ok(over(join(personal, "r".repeat(CLIENT_LIMIT - personal.length)), CLIENT_LIMIT) > 0, "an oversized join must be detected");
   assert.equal(over("가".repeat(BUDGET / 3), BUDGET), 0, "the budget itself passes");
   assert.equal(over(`${"가".repeat(BUDGET / 3)}x`, BUDGET), 1, "the budget counts UTF-8 bytes");
+  assert.equal(problem("x\n".repeat(BUDGET / 2)), null, "LF text at the budget passes");
+  assert.match(problem("x\r\n".repeat(BUDGET / 2)), /CR bytes/, "CRLF is named when it alone breaks the budget");
+  assert.match(problem(`${"x".repeat(BUDGET)}yy\r\n`), /shorten the text/, "text that is too long without its CRs is told to shrink");
   console.log("check-agents-size self-test ok");
 } else {
-  const excess = over(root, BUDGET);
-  if (excess) {
-    console.error(`check-agents-size: AGENTS.md is ${excess} bytes over its ${BUDGET}-byte budget; shorten the text outside the AGENT_HUB markers, or raise the budget with the owner's approval`);
+  const message = problem(root);
+  if (message) {
+    console.error(message);
     process.exit(1);
   }
   console.log(`check-agents-size ok: ${Buffer.byteLength(root)} of ${BUDGET} bytes`);
