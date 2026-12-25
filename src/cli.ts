@@ -9,7 +9,7 @@ import { name, version } from "../package.json";
 import { checkEnv, syncEnv } from "./env.ts";
 import { runDoctor } from "./doctor.ts";
 import { AskillError, familyHome, shellQuote, skillsHome } from "./home.ts";
-import { resolveSkill } from "./resolve.ts";
+import { resolveIdentity, resolveSkill } from "./resolve.ts";
 import { applyConsole, planConsole, undoConsole } from "./console.ts";
 import { applySetup, planSetup, setupCommand, undoSetup, type SetupRow } from "./setup.ts";
 import { activeCatalog, addSource, missingSkill, loadSources, removeSource, sourceDirty, SOURCE_TIERS, type RegisteredTier } from "./sources.ts";
@@ -33,8 +33,8 @@ const HELP: Record<string, CommandHelp> = {
   capabilities: { usage: ["askill capabilities [--json]"], summary: "Federation contract; targets come from SKILL_HOSTS", flags: [JSON_FLAG] },
   list: { usage: ["askill list [--json]"], summary: "All discovered skills with owner source and installability", flags: [JSON_FLAG] },
   resolve: {
-    usage: ["askill resolve <name> [--json]"], summary: "SKILL.md path, directory, owner source and shared env path",
-    flags: [JSON_FLAG], examples: ["askill resolve yunmun --json"],
+    usage: ["askill resolve <name> [--identity] [--json]"], summary: "SKILL.md path, directory, owner source and shared env path",
+    flags: [["--identity", "Show only the ID, tier and SHA-256 of the SKILL.md bytes, without paths"], JSON_FLAG], examples: ["askill resolve yunmun --json"],
   },
   source: {
     usage: [
@@ -158,6 +158,7 @@ export async function main(argv: string[]): Promise<number> {
         apply: { type: "boolean" },
         undo: { type: "boolean" },
         retarget: { type: "boolean" },
+        identity: { type: "boolean" },
         skills: { type: "string" },
         root: { type: "string" },
         tier: { type: "string" },
@@ -227,6 +228,14 @@ export async function main(argv: string[]): Promise<number> {
         return catalog.errors.length ? EXIT.fail : EXIT.ok;
       }
       case "resolve": {
+        if (values.identity) {
+          if (args.length !== 1) return usageError(io, "resolve --identity needs exactly one skill name", command);
+          const identity = resolveIdentity(() => activeCatalog(root, skillsHome()), args[0]!);
+          report.header("askill", identity.id).kv([
+            ["Tier", identity.tier], ["SHA-256", identity.digest.value], ["Scope", "SKILL.md bytes only; not nested scripts or run status"],
+          ]);
+          return out(identity);
+        }
         const problem = arity(1, "a skill name");
         if (problem) return usageError(io, problem, command);
         const home = skillsHome();

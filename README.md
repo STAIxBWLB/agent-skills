@@ -32,7 +32,10 @@ Keep `$HOME/.local/bin` on `PATH`. If another copy takes precedence, check its l
 askill list
 askill capabilities --json
 askill resolve yunmun --json
+askill resolve yunmun --identity --json
 ```
+
+`--identity` replaces the path fields with a projection that can leave the machine: `{ "id", "tier", "digest": { "algorithm": "sha256", "scope": "instruction-bytes", "value" } }`. The digest covers the bytes of the resolved `SKILL.md` only. It says nothing about nested scripts or whether the skill ran, and it grants no permission. The command fails, without naming paths, when the skill is unknown, unreadable, changing or offered by more than one source, or when a registered source does not load.
 
 ### Commands
 
