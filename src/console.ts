@@ -1,11 +1,8 @@
 import { createHash } from "node:crypto";
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, unlinkSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { AskillError, insideMaru, physical, withLock, writeAtomic, type Env } from "./home.ts";
-
-/** Package root of this install: the directory holding package.json and src/. */
-export const PACKAGE_ROOT = fileURLToPath(new URL("../", import.meta.url));
+import { packageRoot } from "./package-root.ts";
 
 export interface ConsoleOptions {
   /** The family home as given, `$AGENTHUB_HOME` (default `~/.agenthub`); see `familyHome`. */
@@ -51,7 +48,7 @@ function pluginDir(options: ConsoleOptions): string {
 }
 
 function target(options: ConsoleOptions): { file: string; module: string } {
-  const root = options.root === undefined ? PACKAGE_ROOT : options.root;
+  const root = options.root === undefined ? packageRoot() : options.root;
   if (!isAbsolute(root)) throw new AskillError("usage", `--root "${root}" is relative; supply the absolute path of an installed @staix/agent-skills`);
   const base = physical(root);
   let pkg: { name?: unknown; version?: unknown };

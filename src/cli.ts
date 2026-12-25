@@ -1,5 +1,4 @@
 import { parseArgs } from "node:util";
-import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { SKILL_HOSTS } from "@staix/agent-hosts";
 import {
@@ -8,14 +7,12 @@ import {
 import { name, version } from "../package.json";
 import { checkEnv, syncEnv } from "./env.ts";
 import { runDoctor } from "./doctor.ts";
+import { packageRoot } from "./package-root.ts";
 import { AskillError, familyHome, shellQuote, skillsHome } from "./home.ts";
-import { resolveSkill } from "./resolve.ts";
+import { resolveIdentity, resolveSkill } from "./resolve.ts";
 import { applyConsole, planConsole, undoConsole } from "./console.ts";
 import { applySetup, planSetup, setupCommand, undoSetup, type SetupRow } from "./setup.ts";
 import { activeCatalog, addSource, missingSkill, loadSources, removeSource, sourceDirty, SOURCE_TIERS, type RegisteredTier } from "./sources.ts";
-
-const root = fileURLToPath(new URL("../", import.meta.url));
-const envDir = join(root, "envs", "default");
 
 interface CommandHelp {
   usage: string[];
@@ -33,8 +30,8 @@ const HELP: Record<string, CommandHelp> = {
   capabilities: { usage: ["askill capabilities [--json]"], summary: "Federation contract; targets come from SKILL_HOSTS", flags: [JSON_FLAG] },
   list: { usage: ["askill list [--json]"], summary: "All discovered skills with owner source and installability", flags: [JSON_FLAG] },
   resolve: {
-    usage: ["askill resolve <name> [--json]"], summary: "SKILL.md path, directory, owner source and shared env path",
-    flags: [JSON_FLAG], examples: ["askill resolve yunmun --json"],
+    usage: ["askill resolve <name> [--identity] [--json]"], summary: "SKILL.md path, directory, owner source and shared env path",
+    flags: [["--identity", "Show only the ID, tier and SHA-256 of the SKILL.md bytes, without paths"], JSON_FLAG], examples: ["askill resolve yunmun --json"],
   },
   source: {
     usage: [
@@ -112,6 +109,7 @@ function printHelp(io: Io, command?: string): number {
     report.section("Commands").table(["Command", "Summary"], Object.entries(HELP).map(([key, help]) => [key, help.summary]));
     report.line("");
     report.line("Run 'askill help <command>' for details.");
+    report.line("Run 'askill --version' for the version alone.");
   } else {
     const help = HELP[command]!;
     report.header("askill", command).section("Usage");
@@ -153,11 +151,13 @@ export async function main(argv: string[]): Promise<number> {
       options: {
         json: { type: "boolean" },
         help: { type: "boolean", short: "h" },
+        version: { type: "boolean" },
         color: { type: "string" },
         ascii: { type: "boolean" },
         apply: { type: "boolean" },
         undo: { type: "boolean" },
         retarget: { type: "boolean" },
+        identity: { type: "boolean" },
         skills: { type: "string" },
         root: { type: "string" },
         tier: { type: "string" },
@@ -178,6 +178,11 @@ export async function main(argv: string[]): Promise<number> {
   }
   const io: Io = { json, color: !json && color, errColor: !json && errColor, width: streamWidth(outTty, process.stdout.columns), ascii };
 
+  if (values.version && !values.help) {
+    if (command !== undefined) return usageError(io, `--version takes no command, got "${command}"`);
+    console.log(json ? JSON.stringify({ name, version }) : version);
+    return EXIT.ok;
+  }
   if (values.help || command === undefined) return printHelp(io, values.help && command && hasHelp(command) ? command : undefined);
   if (command === "help") {
     if (args.length > 1) return usageError(io, `help takes at most one command, got ${args.length}`, "help");
@@ -216,7 +221,7 @@ export async function main(argv: string[]): Promise<number> {
       case "list": {
         const problem = arity(0, "no arguments");
         if (problem) return usageError(io, problem, command);
-        const catalog = activeCatalog(root, skillsHome());
+        const catalog = activeCatalog(packageRoot(), skillsHome());
         report.header("askill", "Skills").table(
           ["Name", "Source", "Description"],
           catalog.skills.map((skill) => [skill.name, skill.installable ? skill.source : `${skill.source} (blocked)`, skill.reason ?? skill.description]),
@@ -227,8 +232,19 @@ export async function main(argv: string[]): Promise<number> {
         return catalog.errors.length ? EXIT.fail : EXIT.ok;
       }
       case "resolve": {
+        if (values.identity) {
+          if (args.length !== 1) return usageError(io, "resolve --identity needs exactly one skill name", command);
+          // Before resolveIdentity, which reports every loading error as catalog_error.
+          const root = packageRoot();
+          const identity = resolveIdentity(() => activeCatalog(root, skillsHome()), args[0]!);
+          report.header("askill", identity.id).kv([
+            ["Tier", identity.tier], ["SHA-256", identity.digest.value], ["Scope", "SKILL.md bytes only; not nested scripts or run status"],
+          ]);
+          return out(identity);
+        }
         const problem = arity(1, "a skill name");
         if (problem) return usageError(io, problem, command);
+        const root = packageRoot();
         const home = skillsHome();
         const catalog = activeCatalog(root, home);
         const skill = resolveSkill(catalog, args[0]!, home);
@@ -246,6 +262,7 @@ export async function main(argv: string[]): Promise<number> {
         if (values.apply && values.undo) return usageError(io, "--apply and --undo cannot be combined", command);
         if (args[0] === "console") {
           if (values.skills || values.retarget) return usageError(io, "setup console takes only --root, --apply, --undo and --json", command);
+          if (values.root === undefined) packageRoot(); // A missing package is reported before a bad AGENTHUB_HOME.
           if (values.undo) {
             const result = undoConsole({ family: familyHome(), root: values.root });
             report.header("askill", "Console undo").kv([["Registration", result.file], ["Change", result.change], ["Reason", result.reason ?? ""]], 2, { omitEmpty: true });
@@ -261,6 +278,7 @@ export async function main(argv: string[]): Promise<number> {
           report.header("askill", "Console apply").kv([["Registration", result.file], ["Module", result.module], ["Change", result.change]]);
           return out(result);
         }
+        const root = values.undo ? undefined : packageRoot(); // Undo reads receipts only.
         const home = skillsHome();
         const skills = values.skills?.split(",").map((skill) => skill.trim()).filter(Boolean);
         if (values.undo) {
@@ -269,7 +287,7 @@ export async function main(argv: string[]): Promise<number> {
           out(result);
           return result.rows.some((row) => row.change === "refused") ? EXIT.fail : EXIT.ok;
         }
-        const plan = planSetup({ target: args[0]!, catalog: activeCatalog(root, home), home, skills, root: values.root, retarget: values.retarget });
+        const plan = planSetup({ target: args[0]!, catalog: activeCatalog(root!, home), home, skills, root: values.root, retarget: values.retarget });
         if (!values.apply) {
           setupReport(report, plan.rows, "Setup preview");
           if (plan.plans.some(({ row }) => row.change !== "unchanged")) {
@@ -294,6 +312,7 @@ export async function main(argv: string[]): Promise<number> {
       case "env": {
         const sub = args[0];
         if (args.length !== 1 || (sub !== "check" && sub !== "sync")) return usageError(io, sub ? `Unknown env subcommand "${args.slice(0).join(" ")}"` : "env needs check or sync", command);
+        const envDir = join(packageRoot(), "envs", "default");
         const home = skillsHome();
         if (sub === "check") {
           const status = checkEnv(envDir, home);
@@ -311,7 +330,7 @@ export async function main(argv: string[]): Promise<number> {
       case "doctor": {
         const problem = arity(0, "no arguments");
         if (problem) return usageError(io, problem, command);
-        const result = runDoctor({ root, home: skillsHome() });
+        const result = runDoctor({ root: packageRoot(), home: skillsHome() });
         report.header("askill", "Doctor");
         const order = { fail: 0, warn: 1, ok: 2 } as const;
         for (const check of [...result.checks].sort((a, b) => order[a.level] - order[b.level])) {

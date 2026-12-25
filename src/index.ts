@@ -1,5 +1,5 @@
 export { loadCatalog, loadSourceDir, type Catalog, type CatalogSkill, type SourceTier } from "./catalog.ts";
-export { resolveSkill, type ResolvedSkill } from "./resolve.ts";
+export { resolveIdentity, resolveSkill, type ResolvedSkill, type SkillIdentity } from "./resolve.ts";
 export { AskillError, skillsHome, homePaths } from "./home.ts";
 export {
   activeCatalog, addSource, loadSources, removeSource, sourceDirty, SOURCE_TIERS,
