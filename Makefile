@@ -3,6 +3,8 @@ skills-verify: ## Validate manifest, frontmatter, tracked inventory, and the vme
 	node scripts/skills-bundle.mjs verify
 	node scripts/npm-pack-json.mjs --self-test
 	node scripts/check-vmem-tools.mjs
+	node scripts/check-agents-size.mjs
+	node scripts/check-agents-size.mjs --self-test
 	node scripts/release-prepare.mjs --self-test
 	node scripts/release-tag-check.mjs --self-test
 	node scripts/release-tag-check.mjs --notes-self-test
