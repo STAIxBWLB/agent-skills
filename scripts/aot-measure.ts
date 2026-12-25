@@ -45,11 +45,19 @@ function must(command: string[], cwd: string, env: Record<string, string | undef
 const app = join(stage, "app");
 const installed = join(app, "node_modules", pkg.name);
 mkdirSync(app);
-writeFileSync(join(app, "package.json"), JSON.stringify({ name: "askill-aot-measure", private: true }));
+// The executable bundles the checkout's dependencies. The JIT entry gets the same versions, or a newer release inside a
+// range would put different code on each side.
+const versionIn = (dir: string, dep: string): string => JSON.parse(readFileSync(join(dir, "node_modules", dep, "package.json"), "utf8")).version;
+const dependencies = Object.fromEntries(Object.keys(pkg.dependencies).map((dep) => [dep, versionIn(ROOT, dep)]));
+writeFileSync(join(app, "package.json"), JSON.stringify({ name: "askill-aot-measure", private: true, overrides: dependencies }));
 const packed = Bun.spawnSync(["npm", "pack", "--json", "--ignore-scripts", "--pack-destination", stage], { cwd: ROOT, stdout: "pipe", stderr: "pipe" });
 if (packed.exitCode !== 0) throw new Error(`npm pack exited ${packed.exitCode}: ${packed.stderr.toString()}`);
 must(["npm", "install", "--ignore-scripts", "--no-audit", "--no-fund", "--package-lock=false",
   join(stage, parsePackJson(packed.stdout.toString(), pkg.name).filename)], app);
+for (const [dep, wanted] of Object.entries(dependencies)) {
+  const actual = versionIn(app, dep);
+  if (actual !== wanted) throw new Error(`the JIT install has ${dep} ${actual}, but the checkout builds with ${wanted}; run pnpm install --frozen-lockfile and try again`);
+}
 
 // Built from the real source and moved into the asuite layout, away from the build tree so nothing can resolve against it.
 const compiledDir = join(app, "compiled");
@@ -260,20 +268,24 @@ const pct = (values: number[], p: number): number => [...values].sort((a, b) => 
 const cell = (rows: Sample[], key: keyof Sample) => `${pct(rows.map((row) => row[key]), 50).toFixed(1)} / ${pct(rows.map((row) => row[key]), 95).toFixed(1)}`;
 // A remote mirror carries no .git, so the caller names the commit there.
 const commit = process.env.ASKILL_MEASURE_COMMIT ?? must(["git", "rev-parse", "HEAD"], ROOT).trim();
+// A faster executable that behaves differently does not pass.
+const equivalent = timedMismatch.length === 0 && problems.length === 0;
 const gate: Record<string, { change: number; met: boolean }> = {};
 const lines = [
   `### ${platform()} ${arch()}`, "",
   `- commit \`${commit}\` (${pkg.name} ${pkg.version}), Bun ${Bun.version} for both variants, ${cpus().length} CPUs, kernel ${release()}`,
+  `- dependencies of both variants: ${Object.entries(dependencies).map(([dep, version]) => `${dep} ${version}`).join(", ")}`,
   `- executable ${(aot.bytes / 1e6).toFixed(1)} MB (built in ${(aot.ms / 1000).toFixed(1)} s)`,
   `- ${RUNS} timed runs per op and variant after ${WARMUP} warm-ups, variants interleaved`, "",
-  "| op | JIT wall ms p50 / p95 | AOT wall ms p50 / p95 | JIT CPU ms p50 / p95 | AOT CPU ms p50 / p95 | JIT peak RSS MiB p50 / p95 | AOT peak RSS MiB p50 / p95 | p50 wall change | at least 25% lower |",
+  "| op | JIT wall ms p50 / p95 | AOT wall ms p50 / p95 | JIT CPU ms p50 / p95 | AOT CPU ms p50 / p95 | JIT peak RSS MiB p50 / p95 | AOT peak RSS MiB p50 / p95 | p50 wall change | at least 25% lower, equivalent |",
   "|---|---|---|---|---|---|---|---|---|",
 ];
 for (const [op, { jit, aot: compiled }] of Object.entries(samples)) {
   const base = pct(jit.map((row) => row.wallMs), 50);
   const change = (pct(compiled.map((row) => row.wallMs), 50) / base - 1) * 100;
-  if (GATED.includes(op)) gate[op] = { change, met: change <= -25 };
-  lines.push(`| \`${op}\` | ${(["wallMs", "cpuMs", "rssMb"] as const).flatMap((key) => [cell(jit, key), cell(compiled, key)]).join(" | ")} | ${change.toFixed(0)}% | ${GATED.includes(op) ? (change <= -25 ? "met" : "not met") : "not gated"} |`);
+  const met = change <= -25 && equivalent;
+  if (GATED.includes(op)) gate[op] = { change, met };
+  lines.push(`| \`${op}\` | ${(["wallMs", "cpuMs", "rssMb"] as const).flatMap((key) => [cell(jit, key), cell(compiled, key)]).join(" | ")} | ${change.toFixed(0)}% | ${GATED.includes(op) ? (met ? "met" : "not met") : "not gated"} |`);
 }
 lines.push("", "bun check --aot:", "", "```", checkText, "```", "", "Equivalence, JIT against the executable:", "");
 for (const { call: name, differs, jit } of equivalence) lines.push(`- \`askill ${name}\`: ${differs.join(", ") || "same"} (exit ${jit.status})`);
@@ -284,7 +296,7 @@ console.log(lines.join("\n"));
 
 if (flags.out) {
   writeFileSync(flags.out, JSON.stringify({ platform: platform(), arch: arch(), cpus: cpus().length, commit, bun: Bun.version,
-    runs: RUNS, warmup: WARMUP, check: checkText, problems, equivalence, alone, samples, timedMismatch, gate }, null, 2));
+    runs: RUNS, warmup: WARMUP, dependencies, check: checkText, problems, equivalence, alone, samples, timedMismatch, gate }, null, 2));
 }
 if (problems.length || timedMismatch.length) process.exitCode = 1;
 if (existsSync(join(ROOT, "askill"))) throw new Error("a compiled executable appeared in the package root");
