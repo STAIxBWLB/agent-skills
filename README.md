@@ -26,6 +26,18 @@ askill help
 
 Keep `$HOME/.local/bin` on `PATH`. If another copy takes precedence, check its location before updating. Use `asuite update askill` for the Suite-managed copy. Installing the CLI leaves skill selection and host links to `askill setup`.
 
+### Compiled executables
+
+GitHub releases also carry `askill-v<version>-<target>.tar.gz` with a matching `.sha256` for `aarch64-apple-darwin` (macOS on Apple silicon) and `x86_64-unknown-linux-gnu`. Each archive holds one executable, `askill`, that runs without Bun.
+
+The executable does not contain the skills. It reads them from the npm package of the same version in the layout Agent Suite installs, `<version dir>/compiled/askill` beside `<version dir>/node_modules/@staix/agent-skills`, so install it through Agent Suite rather than on its own. Without that package, `askill --version` and `askill help` still work, and commands that need the skills stop with `package_root` and write nothing. On other platforms, use the npm package with Bun.
+
+Agent Suite checks the digest before it extracts the archive, and a mismatch stops the installation. It keeps the npm entry when a release has no executable for the platform (HTTP 404), and as long as its catalog has no `compiled` entry for `askill`. The `binaries` paths in `<store>/pkgs/askill/<version>/.suite.json` show which one is in use: a path under `compiled/` is the executable. To check a download yourself, run this in the directory that holds both files:
+
+```sh
+shasum -a 256 -c askill-v<version>-<target>.sha256
+```
+
 ### Inspect bundled skills
 
 ```sh
@@ -84,7 +96,9 @@ pnpm install --frozen-lockfile
 bun run check
 ```
 
-The check runs TypeScript, unit tests, `make skills-verify` and a clean installation of the packed tarball. The smoke test runs the installed `askill` binary from a temporary project and verifies its JSON output.
+The check runs TypeScript, `bun check --aot` on the CLI entry, unit tests, `make skills-verify` and a clean installation of the packed tarball. The smoke test runs the installed `askill` binary from a temporary project and verifies its JSON output.
+
+`bun scripts/aot-measure.ts --check` builds the compiled executable in a temporary directory and compares it with the npm entry, call by call. The release workflow runs it before it packages an executable. Without `--check` it also reports timings.
 
 ## Release
 
@@ -92,7 +106,9 @@ The check runs TypeScript, unit tests, `make skills-verify` and a clean installa
 
 After the PR merges and Check succeeds on the release commit, the operator pushes the matching `vX.Y.Z` tag. The tag workflow verifies main ancestry, the package version, release notes and the Check result on that commit. It tests the packed tarball before publishing it to npm through OIDC trusted publishing. Before pushing the first tag, the operator completes the npm bootstrap, configures the `npm-production` GitHub environment and the npm trusted publisher for `release.yml`, and sets the repository variable `NPM_PUBLISH_ENABLED` to `true`. The publish job is disabled until that variable is enabled.
 
-After npm publication succeeds, the workflow creates or updates the GitHub release with the version's changelog notes, the validated tarball and its SHA-256 checksum. Stable releases are marked Latest. Prereleases use npm's `next` dist-tag and are marked prerelease on GitHub.
+After npm publication succeeds, the workflow creates or updates the GitHub release with the version's changelog notes, the validated tarball and its SHA-256 checksum. It also attaches the compiled executables when both build. A failed executable build leaves the npm release and the notes in place; rerun the failed jobs to attach the executables. Stable releases are marked Latest. Prereleases use npm's `next` dist-tag and are marked prerelease on GitHub.
+
+Running the Release workflow by hand builds and checks the executables only. It does not publish or upload to a release.
 
 ### Legacy channel retirement
 

@@ -7,9 +7,12 @@ All notable changes to Agent Skills and the historical skill bundle are document
 ### Added
 
 - `askill resolve <name> --identity` prints the skill ID, tier and SHA-256 of the resolved `SKILL.md` bytes, with no paths in the output or its errors. The default `resolve` response is unchanged (#225).
+- GitHub releases carry a compiled `askill` for macOS on Apple silicon and Linux x64, with SHA-256 checksums. The executable reads the skills from the npm package of the same version installed beside it, as Agent Suite lays them out. Without that package, commands that need the skills stop with `package_root` and write nothing. The npm package and its entry are unchanged (#224).
+- `askill --version` prints the version, or name and version with `--json` (#224).
 
 ### Changed
 
+- `@staix/cli-output` is pinned to 0.1.7 instead of `^0.1.4`, so the npm entry and the compiled `askill` carry the same version (#224).
 - `lib/vault_adapter.md` §Summary To Vault Fields matches vault-mem 0.25.0: a vault `description` is a nonblank string of 1-200 Unicode code points, distinct from the note title, H1 and filename stem, and a value the user chooses or types passes `vmem_check` again before it is written (#220).
 
 ## [0.2.4] - 2026-12-10

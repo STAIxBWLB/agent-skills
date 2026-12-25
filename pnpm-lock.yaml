@@ -179,8 +179,8 @@ importers:
         specifier: 0.7.0
         version: 0.7.0
       '@staix/cli-output':
-        specifier: ^0.1.4
-        version: 0.1.4
+        specifier: 0.1.7
+        version: 0.1.7
     devDependencies:
       '@staix/agent-console':
         specifier: 0.2.0
@@ -203,8 +203,8 @@ packages:
     resolution: {integrity: sha512-cJjDGolr9oln9Ot52ljQlo7OM/1tmN+coFv67cih5yGLYvJcgkzVfUiXkcgffIswwxfLdvqOfkCVD4Zep8uLcg==}
     engines: {bun: '>=1.4.4'}
 
-  '@staix/cli-output@0.1.4':
-    resolution: {integrity: sha512-2Ko8ReyjGwYHJMwuBnql5Zbhn6pWQLdw01rJjCT/jn1N0OTU8dTTwhhhF+tHjeOWhm0aJhOXEL8Qm74E0LGR5g==}
+  '@staix/cli-output@0.1.7':
+    resolution: {integrity: sha512-oDqww73oYQ1GdW4w28z4PLy+ukVZWkhVVuSG3DGdFt0/zHrgbI/OtRZmGiT/x/EdEVnkL7wObrvBgmYGlUMCXg==}
     engines: {bun: '>=1.4.2'}
 
   '@types/bun@1.5.0':
@@ -233,7 +233,7 @@ snapshots:
 
   '@staix/agent-hosts@0.7.0': {}
 
-  '@staix/cli-output@0.1.4': {}
+  '@staix/cli-output@0.1.7': {}
 
   '@types/bun@1.5.0':
     dependencies:
