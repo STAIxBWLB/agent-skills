@@ -6,7 +6,7 @@ All notable changes to Agent Skills and the historical skill bundle are document
 
 ### Changed
 
-- askill needs Bun 1.5.0 or later (`engines.bun`), the version CI and the release workflow now run (#222).
+- The npm package needs Bun 1.5.0 or later (`engines.bun`), the version CI and the release workflow run. The compiled `askill` still runs without Bun (#222).
 
 ## [0.3.0] - 2026-12-25
 
