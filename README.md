@@ -4,7 +4,7 @@
 
 ## Install
 
-Use Bun 1.4.4 or later and choose one route.
+The npm package needs Bun 1.5.0 or later, including when Agent Suite falls back to it. The compiled executable runs without Bun. Choose one route.
 
 ### Standalone install
 
