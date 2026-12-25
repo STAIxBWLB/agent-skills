@@ -266,6 +266,7 @@ export async function main(argv: string[]): Promise<number> {
             report.header("askill", "Console undo").kv([["Registration", result.file], ["Change", result.change], ["Reason", result.reason ?? ""]], 2, { omitEmpty: true });
             return out(result);
           }
+          if (values.root === undefined) packageRoot(); // A missing package is reported before a bad AGENTHUB_HOME.
           const plan = planConsole({ family: familyHome(), root: values.root });
           if (!values.apply) {
             report.header("askill", "Console preview").kv([["Registration", plan.file], ["Module", plan.module], ["Change", plan.change]]);
@@ -276,6 +277,7 @@ export async function main(argv: string[]): Promise<number> {
           report.header("askill", "Console apply").kv([["Registration", result.file], ["Module", result.module], ["Change", result.change]]);
           return out(result);
         }
+        const root = values.undo ? undefined : packageRoot(); // Undo reads receipts only.
         const home = skillsHome();
         const skills = values.skills?.split(",").map((skill) => skill.trim()).filter(Boolean);
         if (values.undo) {
@@ -284,7 +286,7 @@ export async function main(argv: string[]): Promise<number> {
           out(result);
           return result.rows.some((row) => row.change === "refused") ? EXIT.fail : EXIT.ok;
         }
-        const plan = planSetup({ target: args[0]!, catalog: activeCatalog(packageRoot(), home), home, skills, root: values.root, retarget: values.retarget });
+        const plan = planSetup({ target: args[0]!, catalog: activeCatalog(root!, home), home, skills, root: values.root, retarget: values.retarget });
         if (!values.apply) {
           setupReport(report, plan.rows, "Setup preview");
           if (plan.plans.some(({ row }) => row.change !== "unchanged")) {

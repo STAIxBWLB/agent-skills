@@ -26,6 +26,7 @@ export function packageRoot(compiled = import.meta.dir.startsWith("/$bunfs/"), e
     throw refuse(`${place} (relative to the executable) has no readable package.json`);
   }
   if (pkg?.name !== name) throw refuse(`${place} (relative to the executable) is not ${name}`);
-  if (pkg.version !== version) throw refuse(`that package is version ${String(pkg.version)} while the executable is ${version}`);
+  // The version found is not echoed: that file is unchecked, and the message can leave the machine.
+  if (pkg.version !== version) throw refuse(`that package is not version ${version}, which this executable needs`);
   return join(root, "/");
 }

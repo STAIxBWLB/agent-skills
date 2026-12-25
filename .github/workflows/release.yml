@@ -122,7 +122,7 @@ jobs:
           version=$(jq -er '.version' package.json)
           name="askill-v$version-$TARGET"
           mkdir "$RUNNER_TEMP/assets" "$RUNNER_TEMP/unpacked"
-          bun compile bin/askill.ts --outfile "$RUNNER_TEMP/askill"
+          bun run build:compiled --outfile "$RUNNER_TEMP/askill"
           cd "$RUNNER_TEMP/assets"
           COPYFILE_DISABLE=1 tar -czf "$name.tar.gz" -C "$RUNNER_TEMP" askill
           shasum -a 256 "$name.tar.gz" > "$name.sha256"

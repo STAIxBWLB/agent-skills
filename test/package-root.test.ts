@@ -49,7 +49,9 @@ test.each([
   ["an unreadable package.json", "{", "no readable package.json"],
   ["another package", JSON.stringify({ name: "other", version }), `is not ${name}`],
   ["a null package.json", "null", `is not ${name}`],
-  ["another version", JSON.stringify({ name, version: "0.0.1" }), `version 0.0.1 while the executable is ${version}`],
+  ["another version", JSON.stringify({ name, version: "0.0.1" }), `is not version ${version}`],
+  ["a version that holds a path", JSON.stringify({ name, version: "/private/place" }), `is not version ${version}`],
+  ["a version that cannot be a string", JSON.stringify({ name, version: { toString: null } }), `is not version ${version}`],
 ])("a compiled executable refuses %s", (_label, pkg, reason) => {
   const { base, exe } = layout(pkg);
   const error = refusal(exe);
@@ -58,6 +60,7 @@ test.each([
   expect(error.message).toContain(reason);
   expect(error.message).toContain(`npm install -g ${name}`);
   expect(error.message).not.toContain(base);
+  expect(error.message).not.toContain("/private/place");
   expect(error.next).toBe("asuite install askill");
 });
 

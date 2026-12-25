@@ -63,7 +63,7 @@ for (const [dep, wanted] of Object.entries(dependencies)) {
 const compiledDir = join(app, "compiled");
 mkdirSync(compiledDir);
 const buildStart = performance.now();
-must([BUN, "compile", "bin/askill.ts", "--outfile", join(stage, "askill-build")], ROOT);
+must([BUN, "run", "build:compiled", "--outfile", join(stage, "askill-build")], ROOT);
 const aot = { exe: join(compiledDir, "askill"), ms: performance.now() - buildStart, bytes: statSync(join(stage, "askill-build")).size };
 renameSync(join(stage, "askill-build"), aot.exe);
 
@@ -180,6 +180,26 @@ const equivalence = CALLS.map(([expected, ...raw]) => {
   return { call: name, differs, jit, aot: compiled };
 });
 
+// Bun loads `.env` from the working directory for the JIT entry, so a project can set AGENTHUB_HOME there. The executable
+// must use the same store, or `source add` registers a checkout where the other entry does not look.
+const dotenvFixtures: Record<Variant, Fixture> = { jit: fixture("dotenv-jit"), aot: fixture("dotenv-aot") };
+const dotenv = [["source", "add", "fixture", CHECKOUT, "--apply"], ["source", "list", "--json"]].map((raw) => {
+  const run = (variant: Variant) => {
+    const fx = dotenvFixtures[variant], { AGENTHUB_HOME: _, ...env } = fx.env;
+    writeFileSync(join(fx.cwd, ".env"), `AGENTHUB_HOME=${join(fx.root, "project-hub")}\n`);
+    return call({ ...fx, env }, [...command[variant], ...raw.map((arg) => arg === CHECKOUT ? join(fx.root, "checkout") : arg)]).obs;
+  };
+  const jit = run("jit"), compiled = run("aot"), name = `${raw.join(" ")} (AGENTHUB_HOME from .env)`;
+  const differs = differences(jit, compiled);
+  if (differs.length) problems.push(`askill ${name}: ${differs.join(", ")}`);
+  if (compiled.status !== 0) problems.push(`askill ${name}: exit ${compiled.status}, expected 0: ${compiled.stderr.trim().slice(0, 240)}`);
+  if (raw[1] === "add" && !compiled.written.some((line) => line.startsWith("<FX>/project-hub/skills/sources.json "))) {
+    problems.push(`askill ${name}: wrote ${compiled.written.join(", ") || "nothing"}, not the store that .env names`);
+  }
+  return { call: name, differs, jit, aot: compiled };
+});
+equivalence.push(...dotenv);
+
 /** Skill links the compiled variant made in the fixture's Claude skill root. */
 function links(): string[] {
   const root = join(fixtures.aot.env.HOME!, ".claude", "skills");
@@ -211,16 +231,18 @@ const REFUSED = [
   ["list"], ["resolve", SKILL], ["resolve", SKILL, "--identity"], ["doctor"], ["env", "check"], ["env", "sync"], ["env", "sync", "--apply"],
   ["setup", "claude"], ["setup", "claude", "--apply"], ["setup", "console"], ["setup", "console", "--apply"],
 ];
+// The missing package is reported first, also when AGENTHUB_HOME is unusable.
+const badHome: Fixture = { ...loneFx, env: { ...loneFx.env, AGENTHUB_HOME: "relative" } };
 const alone = [
-  ...FREE.map((args) => ({ args, code: undefined as string | undefined })),
-  ...REFUSED.map((args) => ({ args: [...args, "--json"], code: "package_root" as string | undefined })),
-].map(({ args, code }) => {
-  const { obs } = call(loneFx, [lone, ...args]);
+  ...FREE.map((args) => ({ fx: loneFx, args, code: undefined as string | undefined })),
+  ...[loneFx, badHome].flatMap((fx) => REFUSED.map((args) => ({ fx, args: [...args, "--json"], code: "package_root" as string | undefined }))),
+].map(({ fx, args, code }) => {
+  const { obs } = call(fx, [lone, ...args]);
   let actual: string | undefined;
   try { actual = JSON.parse(obs.stderr).code; } catch { /* no JSON error on stderr */ }
   const ok = code === undefined ? obs.status === 0 : obs.status === 1 && actual === code && obs.stdout === "" && obs.written.length === 0;
-  if (!ok) problems.push(`askill ${args.join(" ")} without its package: exit ${obs.status}, wrote ${obs.written.length} files: ${(obs.stderr || obs.stdout).trim().slice(0, 240)}`);
-  return { call: args.join(" "), code, obs };
+  if (!ok) problems.push(`askill ${args.join(" ")} without its package${fx === badHome ? " and with a relative AGENTHUB_HOME" : ""}: exit ${obs.status}, wrote ${obs.written.length} files: ${(obs.stderr || obs.stdout).trim().slice(0, 240)}`);
+  return { call: `${args.join(" ")}${fx === badHome ? " (relative AGENTHUB_HOME)" : ""}`, code, obs };
 });
 
 if (flags.check) {
