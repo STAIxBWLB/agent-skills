@@ -4,7 +4,7 @@
 
 ## Install
 
-Use Bun 1.4.4 or later and choose one route.
+Use Bun 1.5.0 or later and choose one route.
 
 ### Standalone install
 
