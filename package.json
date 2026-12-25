@@ -1,6 +1,6 @@
 {
   "name": "@staix/agent-skills",
-  "version": "0.2.4",
+  "version": "0.3.0",
   "private": false,
   "description": "Portable skills and command-line tooling for AI agent hosts",
   "devDependencies": {
@@ -25,7 +25,7 @@
     "check": "tsc --noEmit && bun check --aot bin/askill.ts && bun test && make skills-verify && bun scripts/package-smoke.ts"
   },
   "dependencies": {
-    "@staix/agent-hosts": "0.7.0",
+    "@staix/agent-hosts": "0.7.1",
     "@staix/cli-output": "0.1.7"
   },
   "repository": {

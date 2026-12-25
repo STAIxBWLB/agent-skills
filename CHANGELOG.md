@@ -4,6 +4,8 @@ All notable changes to Agent Skills and the historical skill bundle are document
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-25
+
 ### Added
 
 - `askill resolve <name> --identity` prints the skill ID, tier and SHA-256 of the resolved `SKILL.md` bytes, with no paths in the output or its errors. The default `resolve` response is unchanged (#225).
@@ -15,6 +17,10 @@ All notable changes to Agent Skills and the historical skill bundle are document
 - askill needs Bun 1.5.0 or later (`engines.bun`), the version CI and the release workflow now run (#222).
 - `@staix/cli-output` is pinned to 0.1.7 instead of `^0.1.4`, so the npm entry and the compiled `askill` carry the same version (#224).
 - `lib/vault_adapter.md` §Summary To Vault Fields matches vault-mem 0.25.0: a vault `description` is a nonblank string of 1-200 Unicode code points, distinct from the note title, H1 and filename stem, and a value the user chooses or types passes `vmem_check` again before it is written (#220).
+
+### Fixed
+
+- After a volume's device number changes, `askill doctor` still recognizes untouched managed skill links and setup and undo can use them. Replaced links remain protected (`@staix/agent-hosts` 0.7.1, #233).
 
 ## [0.2.4] - 2026-12-10
 
