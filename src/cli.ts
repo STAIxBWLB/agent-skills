@@ -179,6 +179,7 @@ export async function main(argv: string[]): Promise<number> {
   const io: Io = { json, color: !json && color, errColor: !json && errColor, width: streamWidth(outTty, process.stdout.columns), ascii };
 
   if (values.version && !values.help) {
+    if (command !== undefined) return usageError(io, `--version takes no command, got "${command}"`);
     console.log(json ? JSON.stringify({ name, version }) : version);
     return EXIT.ok;
   }

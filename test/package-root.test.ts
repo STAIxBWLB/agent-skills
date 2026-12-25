@@ -69,6 +69,8 @@ test("--version prints the bare version", () => {
   try {
     expect(sb.run("--version")).toEqual({ code: 0, out: `${version}\n`, err: "" });
     expect(JSON.parse(sb.run("--version", "--json").out)).toEqual({ name, version });
+    const mixed = sb.run("setup", "claude", "--apply", "--version", "--json"); // Must not look like a finished setup.
+    expect([mixed.code, mixed.out, JSON.parse(mixed.err).code]).toEqual([2, "", "usage"]);
   } finally {
     sb.cleanup();
   }

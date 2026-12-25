@@ -32,7 +32,7 @@ GitHub releases also carry `askill-v<version>-<target>.tar.gz` with a matching `
 
 The executable does not contain the skills. It reads them from the npm package of the same version in the layout Agent Suite installs, `<version dir>/compiled/askill` beside `<version dir>/node_modules/@staix/agent-skills`, so install it through Agent Suite rather than on its own. Without that package, `askill --version` and `askill help` still work, and commands that need the skills stop with `package_root` and write nothing. On other platforms, use the npm package with Bun.
 
-Agent Suite checks the digest before it extracts the archive, and a mismatch stops the installation. It keeps the npm entry when a release has no executable for the platform (HTTP 404). To check a download yourself, run this in the directory that holds both files:
+Agent Suite checks the digest before it extracts the archive, and a mismatch stops the installation. It keeps the npm entry when a release has no executable for the platform (HTTP 404), and as long as its catalog has no `compiled` entry for `askill`. The `binaries` paths in `<store>/pkgs/askill/<version>/.suite.json` show which one is in use: a path under `compiled/` is the executable. To check a download yourself, run this in the directory that holds both files:
 
 ```sh
 shasum -a 256 -c askill-v<version>-<target>.sha256
