@@ -1,6 +1,6 @@
 # Kakao Relay Bus Layout
 
-Contract between the dedicated-Mac relay (`maru-kakao-relay`) and consumers
+Contract between the dedicated-Mac relay (`agent-kakao-relay`) and consumers
 (Maru on the work Mac, this skill's send script). The bus is a plain folder
 kept in sync by an external tool (Dropbox/iCloud/Syncthing). Default root:
 `~/Dropbox/work/inbox/kakao-bridge`, configurable via

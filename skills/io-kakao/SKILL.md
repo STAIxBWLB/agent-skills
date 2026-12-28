@@ -12,8 +12,8 @@ description: >
 Provide KakaoTalk message/file intake primitives, queued outbound send, and
 normalized inbox export.
 
-Live messages flow through a dedicated-Mac relay (`maru-kakao-relay`) over a
-synced folder; this skill never calls kmsg or KakaoTalk directly. The bus
+Live messages flow through a dedicated-Mac relay (`agent-kakao-relay`) over a
+synced folder; this skill never calls KakaoTalk directly. The bus
 layout and schemas are defined in `references/relay-layout.md`.
 
 ## Boot Sequence
