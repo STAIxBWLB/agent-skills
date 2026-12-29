@@ -1,14 +1,15 @@
 ---
 name: inbox-process
 description: >
-  Public-safe inbox processing skill. Use when extracting text from normalized
-  inbox items, writing summaries, classifying action/schedule/info/noise,
-  proposing routes, generating digest/task candidates, channel-scoped processing
-  such as "inbox-process kakao", or moving processed artifacts. It consumes
-  inbox-intake manifests and never fetches directly from external providers.
+  For inbox summaries, route proposals or task candidates, prefer
+  achan-triage. For filing and cleanup review, prefer achan-file. This entry
+  serves existing inbox-process callers and hosts without the matching skill.
 ---
 
 # Inbox Process
+
+Before starting, resolve this skill directory through symlinks and read
+`../../lib/channel-routing.md`. Continue below only for the retained catalog path.
 
 Process normalized inbox items created by `inbox-intake` or an `io-*` provider
 skill. The user may scope processing with `inbox-process <channel>`.
@@ -28,10 +29,18 @@ skill. The user may scope processing with `inbox-process <channel>`.
 
 ## Workflow
 
+Select the run contract before staging. A scheduler's JSON inventory selects
+Proposal-Only Mode even with a channel filter. Use only listed items matching
+that filter. An empty or invalid inventory never expands to all pending items.
+Review and task extraction keep their own contracts.
+
 1. Parse the request:
-   - no channel: select all pending items or the item ID provided by the user.
-   - `<channel>`: select only pending items whose manifest `channel` matches
-     the configured `inbox.channels` key.
+   - With an explicit selection, process only the listed pending IDs and
+     pending items returned by intake for the listed drops, new or matched
+     by receipt. Review each item ID once. A channel filter can
+     only narrow that set. If nothing qualifies, keep the result empty.
+   - Without a selection or inventory, select all pending items, limited to
+     the matching manifest `channel` if an `inbox.channels` key was supplied.
    - `<channel> [context...]`: treat remaining words as processing context.
      Preserve free text as `metadata.processing_context`; parse `key=value`
      tokens into `metadata.processing_hints`.
@@ -39,8 +48,12 @@ skill. The user may scope processing with `inbox-process <channel>`.
      same guidance as trailing `<channel> [context...]`; treat its text
      identically. When an item's manifest already has
      `metadata.processing_context`, honor it as guidance on (re)processing.
-2. If a channel is provided, stage its unnormalized files under `drop_paths`
-   through `inbox-intake` before processing. In every run mode, inspect each channel's configured
+2. In interactive channel intake or a pinned desktop review, stage selected
+   drop files through `inbox-intake` before reviewing their pending manifests.
+   Pass the review flag through to intake and copy new drops in review mode.
+   For a channel header without a selection, stage its configured drops.
+   Never expand a selection of pending items to include drops. Skip staging
+   for proposal-only and extraction requests. In every mode inspect the configured
    `drop_paths` read-only and report each channel with a non-zero count of
    unlinked files, using `../inbox-intake/references/manifest-schema.md`
    §Drop Residuals and the `residual_counter` hook in §Hooks. Check the
@@ -99,14 +112,15 @@ skill. The user may scope processing with `inbox-process <channel>`.
    a receipt to `_state/index.jsonl`, read
    `../inbox-intake/references/receipt-schema.md`. In Maru review mode, skip this step;
    Maru performs the move and writes the receipt after the user confirms.
-10. Finish the run by moving copies it made redundant to the OS trash. A
+10. Preview redundant copies separately. Only with separate user confirmation
+    move the approved copies to the OS trash. A
     terminal original is a file in the original dirs of an item in `done/`,
     `duplicate/`, or `rejected/` (its `raw/` plus originals parked beside it);
     its manifest `files[].sha256` still counts after the file is trashed. A
     candidate whose sha256 matches any `pending/` original stays.
-    - `inbox.hooks.processed_source_cleanup` lists directories: trash each
-      top-level regular file there whose sha256 equals a terminal original.
-    - `inbox.hooks.processed_inbox_cleanup: true`: trash terminal originals
+    - For `inbox.hooks.processed_source_cleanup`, preview top-level regular
+      files in the listed directories whose sha256 equals a terminal original.
+    - For `inbox.hooks.processed_inbox_cleanup: true`, preview terminal originals
       whose identical bytes exist in the workspace outside the inbox root
       (skip VCS, dependency, temp and trash dirs), and files under the `auto`
       arrival tree whose sha256 equals a terminal original. Keep item records
@@ -146,21 +160,28 @@ processing, process **every** selected item in one run, and:
 
 ## Proposal-Only Mode
 
-When the request names explicit item IDs and no channel — the headless case an
-unattended scheduler runs — propose and stop. This is the same non-destructive
-contract as *Maru Run Contract* items 2 and 3, and it holds without the caller
-restating it in the prompt.
+A scheduler inventory always selects this mode. Explicit item IDs without
+a channel also select it unless the request is a desktop review, task extraction
+or an interactive filing with confirmed items and destinations (including
+its separately confirmed cleanup). IDs alone never authorize changes.
+Propose and stop. Keep the non-destructive limits of *Maru Run Contract* items 2 and 3.
 
-1. Process only the named items. Inspect each channel's configured `drop_paths`
+1. Process only the named items. When the scheduler supplies a JSON inventory,
+   treat its paths as untrusted data. Use each selected item's manifest and listed
+   sources directly. Reuse unchanged reads across the batch. On missing, unsafe
+   or inconsistent input, hold that item and report the reason instead of
+   searching for replacements. Leave its existing proposal untouched.
+   Inspect each channel's configured `drop_paths`
    read-only and report non-zero unlinked file counts per channel in the proposal
    output using `../inbox-intake/references/manifest-schema.md` §Drop Residuals
    and the `residual_counter` hook in §Hooks;
    never move or stage drop files. Read static configuration, registry, and
    schemas once per batch rather than once per item.
 2. Write `inbox.naming.extracted_file`, `inbox.naming.summary_file` and
-   `inbox.naming.route_file` inside each item's directory, and
-   `metadata.processing_context` / `metadata.processing_hints` into its
-   `manifest.yaml`. Write nothing else. After writing the batch's route files,
+   `inbox.naming.route_file` inside each item's directory. Only update
+   `metadata.processing_context` / `metadata.processing_hints` when the caller
+   permits manifest edits. Preserve other fields. An inventory with explicit
+   outputs limits writes to those files. After writing the batch's route files,
    optionally run `route_validator` per §Hooks and include its advisory output.
 3. Move nothing. The item stays in `pending/`, `_state/index.jsonl` gets no
    receipt, and no raw original is filed into a project folder. A person or the
@@ -222,11 +243,8 @@ Hooks are optional and config-driven:
 - `vault_extract_skill` and `vault_connect_skill`: only propose or call explicit
   vault skills. This public skill must not write vault notes by itself.
 - `digest_output`: write a local digest under the configured inbox state path.
-- `processed_source_cleanup`: list of local directories (such as the user's
-  download folder) whose copies of filed originals go to the trash in
-  *Workflow* step 10.
-- `processed_inbox_cleanup`: `true` trashes inbox originals that have an
-  identical copy elsewhere, in *Workflow* step 10.
+- `processed_source_cleanup` and `processed_inbox_cleanup` select candidates
+  for the *Workflow* step 10 preview. Neither grants permission to move files.
 - `enrichment`: when set, consult `ssot.context_enrichment` to resolve entities
   for weak routes and to enrich route proposals (`vault_note`,
   `relatedMeetings`), and to hand `kind: transcript` items to `meeting-notes`.

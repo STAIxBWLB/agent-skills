@@ -58,6 +58,14 @@ try {
     schemaVersion: 2, targets: Object.keys(SKILL_HOSTS), selectedSync: true, list: true,
   });
 
+  const channelRules = join(installed, "lib", "channel-routing.md");
+  assert.match(readFileSync(channelRules, "utf8"), /achan-triage/);
+  for (const name of ["io-gws", "io-mso", "io-telegram", "io-kakao", "inbox-intake", "inbox-process"]) {
+    const entry = askill("resolve", name);
+    assert.equal(resolve(entry.dir, "../../lib/channel-routing.md"), channelRules);
+    assert.ok(readFileSync(entry.skillMd, "utf8").includes("../../lib/channel-routing.md"));
+  }
+
   const resolved = askill("resolve", fixture.name);
   const skill = join(installed, fixture.path, "SKILL.md");
   assert.equal(resolved.name, fixture.name);

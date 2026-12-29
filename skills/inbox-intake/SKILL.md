@@ -1,15 +1,15 @@
 ---
 name: inbox-intake
 description: >
-  Public-safe inbox intake skill. Use when importing, staging, deduplicating,
-  or normalizing files, messages, exports, transcripts, or connector outputs
-  into a workspace inbox item, including channel-root drops such as
-  inbox/drop/kakao or inbox/drop/mso. Channel/provider details are read from
-  workspace.config.yaml; secrets and account identifiers must not live in this
-  skill package.
+  For inbox imports, deduplication and staging drops, files or messages,
+  prefer achan-fetch. This entry serves existing intake callers and hosts
+  without that skill.
 ---
 
 # Inbox Intake
+
+Before starting, resolve this skill directory through symlinks and read
+`../../lib/channel-routing.md`. Continue below only for the retained catalog path.
 
 Normalize any external or channel-root input into a file-backed inbox item. This
 skill does not summarize, route, extract tasks, or write to a vault.
@@ -34,17 +34,30 @@ skill does not summarize, route, extract tasks, or write to a vault.
 1. Identify the root source channel from the user request, file path, or
    connector result. If the channel is absent from config, stop and show the
    missing channel key.
-2. Group files or records into one logical item. Keep multi-format variants and
-   sidecar metadata in the same item. Apply attachment linking and standalone
-   drop staging per `references/manifest-schema.md` §File Roles.
+2. Group files or records read-only. Keep multi-format variants and sidecar
+   metadata together. Before receipt deduplication, exclude already linked
+   files from standalone drop scans per `references/manifest-schema.md`
+   §File Roles and §Drop Residuals. Skip them without creating a duplicate
+   item or receipt. Keep attachments with their parent. Only an explicitly
+   reselected desktop drop proceeds to the review lookup in step 5 even
+   when linked. Complete the lookup before staging or copying anything.
 3. If the source path is under a provider-specific subfolder such as
    `drop/mso/mail/`, store that folder name as `metadata.source_kind`; do not
    change the manifest `channel` away from the root channel.
 4. Compute the configured dedupe key. Prefer provider IDs such as message ID or
-   file ID; fall back to SHA-256 of attached files.
-5. If the dedupe key already exists in `_state/index.jsonl`, create or move the
-   item under `items/duplicate/` and record the existing receipt.
-6. Create `<inbox.paths.pending>/<item-id>/<inbox.naming.manifest_file>` from
+   file ID; fall back to SHA-256 of attached files. For a linked desktop
+   drop with no matching receipt, report it as unresolved and stop for that drop.
+5. If the dedupe key already exists in `_state/index.jsonl`, stop intake for
+   this source. In a desktop review (`reviewFlow: true`), leave the drop in
+   place without a second intake write. If the receipt identifies a unique
+   pending manifest with the same item ID, channel and dedupe key, return
+   that pending item for review. For a terminal item, report the receipt in
+   the summary only. Report missing or ambiguous item matches as unresolved.
+   In ordinary intake, create or move the item under `items/duplicate/` and
+   record the existing receipt.
+6. For new sources, apply the standalone eligibility and attachment rules in
+   `references/manifest-schema.md` §File Roles. For each eligible item create
+   `<inbox.paths.pending>/<item-id>/<inbox.naming.manifest_file>` from
    `templates/manifest.yaml`. Build `<item-id>` with
    `inbox.naming.item_id_template`; the default is `{date}-{channel}-{slug}`.
 7. Copy or move raw inputs into the item `inbox.naming.raw_dir` directory

@@ -13,7 +13,8 @@ description: >
 Turn task candidates into drafts a person can review in Maru.
 
 This is the last stage of the desk pipeline: collection stages the incoming
-material, `inbox-process extract-tasks` decides what is actionable, and this
+material, `achan-triage` or the pinned
+`inbox-process extract-tasks` caller supplies candidates, and this
 skill writes the drafts. It is meant to run headless on a schedule, when the
 app may not be open, so it writes files rather than emitting an artifact for
 Maru to ingest. Maru adopts any markdown in the collection on the next listing.
@@ -23,7 +24,7 @@ Maru to ingest. Maru adopts any markdown in the collection on the next listing.
 `draft-writer write-drafts` writes one draft per qualifying candidate.
 
 1. Parse the request. It carries a `maru_task_candidates_v1` object inline (the
-   output of `inbox-process extract-tasks`), an importance threshold, and
+   output of the selected extraction path), an importance threshold, and
    optionally a `## 최근 수정 경향` section describing how the user has been
    editing recent drafts.
 2. Select candidates whose `importance` is at or above the threshold

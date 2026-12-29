@@ -1,13 +1,15 @@
 ---
 name: io-telegram
 description: >
-  Public-safe Telegram IO connector skill. Use for generic Telegram message,
-  export, attachment, bot, or session-based import workflows and for emitting
-  normalized inbox-intake items. Chat IDs, bot tokens, and session secrets are
-  runtime config values only.
+  For Telegram messages, exports and attachments, prefer achan-fetch for reads
+  and staging or achan-send for notifications. This entry serves existing
+  monitor and session callers and hosts without the matching skill.
 ---
 
 # IO Telegram
+
+Before starting, resolve this skill directory through symlinks and read
+`../../lib/channel-routing.md`. Continue below only for the retained catalog path.
 
 Provide Telegram primitives and normalized inbox export.
 

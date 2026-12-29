@@ -6,6 +6,7 @@ sync with it.
 
 ## Runtime And Shared Helpers
 
+- `lib/channel-routing.md` selects the channel skill for each requested effect.
 - `envs/default/` — shared Python/Node runtime scaffold for document, graph, and workspace skills.
 - `lib/vault_adapter.md` — vault access contract for vault-facing skills (vmem tools).
 - `lib/scratchpad_adapter.md` — scratchpad path contract for skills that read or write scratchpad collections.
