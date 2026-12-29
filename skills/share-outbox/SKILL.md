@@ -14,6 +14,10 @@ description: >
 Prepare share-ready file copies for external sending. This skill does not send
 email, upload to cloud storage, create public links, or write to a vault.
 
+Before staging, read `../../lib/channel-routing.md` from the resolved skill
+directory. Continue below only for the retained catalog path. For preparation
+alone always pass `--no-telegram`, even if notifications are enabled.
+
 ## Boot Sequence
 
 1. Find `workspace.config.yaml` by walking up from the current directory.
@@ -98,10 +102,10 @@ so they can find
 Typical usage:
 
 ```bash
-<skill>/scripts/run.sh <skill>/scripts/prepare_share_file.py /path/to/source.ext --title "한글 제목"
-<skill>/scripts/run.sh <skill>/scripts/prepare_share_file.py /path/to/source.ext --title "English Title" --allow-english
-<skill>/scripts/run.sh <skill>/scripts/prepare_share_file.py /path/to/source.ext --inbox-item inbox/items/done/item-id
-<skill>/scripts/run.sh <skill>/scripts/prepare_share_file.py /path/to/source.ext --dry-run
+<skill>/scripts/run.sh <skill>/scripts/prepare_share_file.py /path/to/source.ext --no-telegram --title "한글 제목"
+<skill>/scripts/run.sh <skill>/scripts/prepare_share_file.py /path/to/source.ext --no-telegram --title "English Title" --allow-english
+<skill>/scripts/run.sh <skill>/scripts/prepare_share_file.py /path/to/source.ext --no-telegram --inbox-item inbox/items/done/item-id
+<skill>/scripts/run.sh <skill>/scripts/prepare_share_file.py /path/to/source.ext --no-telegram --dry-run
 ```
 
 Rules:
@@ -116,13 +120,14 @@ Rules:
 
 ## Telegram Auto-Send
 
+Only omit `--no-telegram` for an explicitly authorized Telegram delivery
+owned by this path. Never dispatch the same copy through a second sender.
 When `share_outbox.telegram.enabled` is true in `workspace.config.yaml`, the
 script also sends the staged copy as a Telegram document right after copying,
 using the bot credentials referenced by
 `io.providers.telegram.secrets.monitor_config`
 (`notification.telegram.bot_token` / `chat_id`).
 
-- Pass `--no-telegram` to skip the send for a single run.
 - `--dry-run` never sends; the output JSON reports `telegram.planned` instead.
 - A send failure is non-fatal: the local copy and receipt still succeed, and
   the result is recorded as `telegram: {ok: false, error: ...}` in both the

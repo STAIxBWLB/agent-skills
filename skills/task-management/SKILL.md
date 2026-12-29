@@ -15,6 +15,15 @@ Manage workspace-local tasks backed by markdown files, Google Tasks, and Google
 Calendar. Workspace-specific identity, calendar IDs, task list IDs, and CLI paths must be
 loaded at runtime.
 
+## Choose the writer
+
+Before a provider operation, read `../../lib/channel-routing.md` from the
+resolved skill directory. If the desktop or task tool owns a change, use its
+revision checks and local outbox. Skip the direct file and provider writes
+below for that change. Report local completion, queued work and confirmed
+remote changes separately. A pending or uncertain record stays with its owner.
+Preserve unknown fields, deadlines and source links on updates.
+
 ## Boot Sequence
 
 1. Find `workspace.config.yaml` by walking up from the current directory.
@@ -102,7 +111,7 @@ for the user to review.
 4. If Google Tasks is enabled, create a task in the configured default list and
    write `googleTaskId` and `googleTaskListId` back to frontmatter.
 5. If the task has a scheduled time or calendar-visible deadline, first search
-   the configured calendar for conflicts (io-gws `calendar.event.search`) and
+   the configured calendar for conflicts through the selected reader and
    warn the user about overlaps; then create a calendar event and write
    `calendarId`, `calendarEventId`, `calendarStart`, `calendarEnd`, and
    `timezone`.

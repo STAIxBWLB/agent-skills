@@ -1,14 +1,15 @@
 ---
 name: io-gws
 description: >
-  Public-safe Google Workspace IO connector skill. Use for generic Gmail,
-  Google Drive, Google Calendar, and Google Tasks search, read, download,
-  create, update, send/draft, and inbox-intake export workflows through a
-  configured gws command. Runtime account IDs and service IDs are loaded from
-  workspace.config.yaml.
+  For Google Workspace mail, files, calendars and tasks, prefer achan-fetch
+  for reads and staging or achan-send for changes. This entry serves existing
+  gws callers and hosts without the matching skill.
 ---
 
 # IO GWS
+
+Before starting, resolve this skill directory through symlinks and read
+`../../lib/channel-routing.md`. Continue below only for the retained catalog path.
 
 Provide Google Workspace primitives and normalized inbox export. This skill is
 not limited to inbox workflows.

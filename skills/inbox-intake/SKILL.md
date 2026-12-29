@@ -1,15 +1,15 @@
 ---
 name: inbox-intake
 description: >
-  Public-safe inbox intake skill. Use when importing, staging, deduplicating,
-  or normalizing files, messages, exports, transcripts, or connector outputs
-  into a workspace inbox item, including channel-root drops such as
-  inbox/drop/kakao or inbox/drop/mso. Channel/provider details are read from
-  workspace.config.yaml; secrets and account identifiers must not live in this
-  skill package.
+  For inbox imports, deduplication and staging drops, files or messages,
+  prefer achan-fetch. This entry serves existing intake callers and hosts
+  without that skill.
 ---
 
 # Inbox Intake
+
+Before starting, resolve this skill directory through symlinks and read
+`../../lib/channel-routing.md`. Continue below only for the retained catalog path.
 
 Normalize any external or channel-root input into a file-backed inbox item. This
 skill does not summarize, route, extract tasks, or write to a vault.

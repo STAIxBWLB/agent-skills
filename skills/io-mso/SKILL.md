@@ -1,15 +1,16 @@
 ---
 name: io-mso
 description: >
-  Public-safe Microsoft 365 IO connector skill. Use for generic Outlook mail and
-  calendar, OneDrive, SharePoint, Teams chat, OneNote, Planner, To Do, or
-  Microsoft Graph search, read, download, upload, draft, send, and inbox-intake
-  export workflows through the m365 CLI. Runtime accounts, tenant details, auth
-  status, and secrets are loaded from workspace.config.yaml and local secrets,
-  never from this skill package.
+  For Outlook, Teams, OneDrive, SharePoint, OneNote, Planner and To Do, prefer
+  achan-fetch for reads and staging or achan-send for changes. This entry
+  serves existing Microsoft 365 CLI callers and hosts without the matching
+  skill.
 ---
 
 # IO MSO
+
+Before starting, resolve this skill directory through symlinks and read
+`../../lib/channel-routing.md`. Continue below only for the retained catalog path.
 
 Provide Microsoft 365 primitives and emit normalized inbox items when requested.
 This skill owns provider IO only; business routing belongs to `inbox-process`.

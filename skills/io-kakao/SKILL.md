@@ -1,13 +1,15 @@
 ---
 name: io-kakao
 description: >
-  Public-safe KakaoTalk IO connector skill. Use for generic KakaoTalk message
-  export, monitor output, attachment reference, relay send, and inbox-intake
-  export workflows. Chat room names, local monitor config, and service secrets
-  are workspace-local values only.
+  For KakaoTalk messages, relay exports and attachments, prefer achan-fetch
+  for reads and staging or achan-send for queued text. This entry serves
+  existing relay callers and hosts without the matching skill.
 ---
 
 # IO Kakao
+
+Before starting, resolve this skill directory through symlinks and read
+`../../lib/channel-routing.md`. Continue below only for the retained catalog path.
 
 Provide KakaoTalk message/file intake primitives, queued outbound send, and
 normalized inbox export.

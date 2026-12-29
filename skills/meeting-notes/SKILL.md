@@ -35,8 +35,8 @@ skill is provider-neutral and does not require inbox staging.
 2. Identify meeting date, type, topic, participants, venue, decisions, and action
    items from the provided material.
 3. **Work-schedule lookup (`[phase:normalize]`, required before drafting).**
-   Search the configured calendars (`io.providers`, e.g. `io-gws`
-   `calendar.event.search` or `io-mso`) for the meeting date and match the
+   Before calendar lookup read `../../lib/channel-routing.md` from the
+   resolved skill directory. Use the selected reader for the meeting date and match the
    event for this meeting. Take its title, attendees, start/end time, and
    location as the primary metadata for the note, and read the same day's
    adjacent events for context the transcript cannot carry — the meeting's

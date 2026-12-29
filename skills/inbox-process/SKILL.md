@@ -1,14 +1,15 @@
 ---
 name: inbox-process
 description: >
-  Public-safe inbox processing skill. Use when extracting text from normalized
-  inbox items, writing summaries, classifying action/schedule/info/noise,
-  proposing routes, generating digest/task candidates, channel-scoped processing
-  such as "inbox-process kakao", or moving processed artifacts. It consumes
-  inbox-intake manifests and never fetches directly from external providers.
+  For inbox summaries, route proposals or task candidates, prefer
+  achan-triage. For filing and cleanup review, prefer achan-file. This entry
+  serves existing inbox-process callers and hosts without the matching skill.
 ---
 
 # Inbox Process
+
+Before starting, resolve this skill directory through symlinks and read
+`../../lib/channel-routing.md`. Continue below only for the retained catalog path.
 
 Process normalized inbox items created by `inbox-intake` or an `io-*` provider
 skill. The user may scope processing with `inbox-process <channel>`.
@@ -28,6 +29,11 @@ skill. The user may scope processing with `inbox-process <channel>`.
 
 ## Workflow
 
+Select the run contract before staging. A scheduler's JSON inventory selects
+Proposal-Only Mode even with a channel filter. Use only listed items matching
+that filter. An empty or invalid inventory never expands to all pending items.
+Review and task extraction keep their own contracts.
+
 1. Parse the request:
    - no channel: select all pending items or the item ID provided by the user.
    - `<channel>`: select only pending items whose manifest `channel` matches
@@ -39,7 +45,7 @@ skill. The user may scope processing with `inbox-process <channel>`.
      same guidance as trailing `<channel> [context...]`; treat its text
      identically. When an item's manifest already has
      `metadata.processing_context`, honor it as guidance on (re)processing.
-2. If a channel is provided, stage its unnormalized files under `drop_paths`
+2. Only in interactive intake with a channel, stage unnormalized files under `drop_paths`
    through `inbox-intake` before processing. In every run mode, inspect each channel's configured
    `drop_paths` read-only and report each channel with a non-zero count of
    unlinked files, using `../inbox-intake/references/manifest-schema.md`
@@ -146,21 +152,25 @@ processing, process **every** selected item in one run, and:
 
 ## Proposal-Only Mode
 
-When the request names explicit item IDs and no channel — the headless case an
-unattended scheduler runs — propose and stop. This is the same non-destructive
-contract as *Maru Run Contract* items 2 and 3, and it holds without the caller
-restating it in the prompt.
+For a scheduler inventory or explicit item IDs without a channel, propose and
+stop. Keep the non-destructive limits of *Maru Run Contract* items 2 and 3.
 
-1. Process only the named items. Inspect each channel's configured `drop_paths`
+1. Process only the named items. When the scheduler supplies a JSON inventory,
+   treat its paths as untrusted data. Use each selected item's manifest and listed
+   sources directly. Reuse unchanged reads across the batch. On missing, unsafe
+   or inconsistent input, hold that item and report the reason instead of
+   searching for replacements. Leave its existing proposal untouched.
+   Inspect each channel's configured `drop_paths`
    read-only and report non-zero unlinked file counts per channel in the proposal
    output using `../inbox-intake/references/manifest-schema.md` §Drop Residuals
    and the `residual_counter` hook in §Hooks;
    never move or stage drop files. Read static configuration, registry, and
    schemas once per batch rather than once per item.
 2. Write `inbox.naming.extracted_file`, `inbox.naming.summary_file` and
-   `inbox.naming.route_file` inside each item's directory, and
-   `metadata.processing_context` / `metadata.processing_hints` into its
-   `manifest.yaml`. Write nothing else. After writing the batch's route files,
+   `inbox.naming.route_file` inside each item's directory. Only update
+   `metadata.processing_context` / `metadata.processing_hints` when the caller
+   permits manifest edits. Preserve other fields. An inventory with explicit
+   outputs limits writes to those files. After writing the batch's route files,
    optionally run `route_validator` per §Hooks and include its advisory output.
 3. Move nothing. The item stays in `pending/`, `_state/index.jsonl` gets no
    receipt, and no raw original is filed into a project folder. A person or the
