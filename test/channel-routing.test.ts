@@ -54,7 +54,7 @@ test("bilingual fixtures cover each effect and keep pinned and legacy callers di
     const [effect, en, ko, result] = line.split("|").slice(1, -1).map(cell => cell.trim());
     expect(en).toMatch(/[a-zA-Z]/);
     expect(ko).toMatch(/[가-힣]/);
-    expect(result.split(",")[0]).toBe(owners.get(effect));
+    expect(owners.get(effect)).toBe(result.split(",")[0]);
     expect(result).toMatch(/, .+/);
     expect(owners.delete(effect)).toBe(true);
   }
