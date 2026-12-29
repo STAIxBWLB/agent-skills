@@ -7,6 +7,7 @@ All notable changes to Agent Skills and the historical skill bundle are document
 ### Changed
 
 - The npm package needs Bun 1.5.0 or later (`engines.bun`), the version CI and the release workflow run. The compiled `askill` still runs without Bun (#222).
+- `io-kakao` describes `agent-kakao-relay`: text-only sends, both room settings a send needs, requests that stay pending while sending is off, and the envelope fields it writes. The send script's documented exit codes match its behaviour (#238).
 
 ## [0.3.0] - 2026-12-25
 

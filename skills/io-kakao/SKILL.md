@@ -12,8 +12,8 @@ description: >
 Provide KakaoTalk message/file intake primitives, queued outbound send, and
 normalized inbox export.
 
-Live messages flow through a dedicated-Mac relay (`maru-kakao-relay`) over a
-synced folder; this skill never calls kmsg or KakaoTalk directly. The bus
+Live messages flow through a dedicated-Mac relay (`agent-kakao-relay`) over a
+synced folder; this skill never calls KakaoTalk directly. The bus
 layout and schemas are defined in `references/relay-layout.md`.
 
 ## Boot Sequence
@@ -35,18 +35,27 @@ layout and schemas are defined in `references/relay-layout.md`.
 ## Send (queued, relay)
 
 Use `scripts/kakao_send.py` to enqueue a `kakao-send/v1` request; the
-dedicated-Mac relay performs the actual send:
+dedicated-Mac relay performs the actual send. The script needs Python 3.10 or
+later:
 
 ```bash
 python3 scripts/kakao_send.py --work <workRoot> \
-  --chat "<exact room name>" --text "message" [--attachment /path/to/file]
+  --chat "<exact room name>" --text "message"
 ```
 
 - Always confirm with the user before sending to other people.
-- The room must be on the relay's `send_allowed` allowlist, and the relay's
-  `send.enabled` switch must be on; otherwise the request comes back failed
-  in `outbox/done/`.
-- Check `outbox/done/<id>.json` for the result.
+- Send text only. The relay fails any request with an attachment, including its
+  text.
+- The room needs both `enabled: true` and `send_allowed: true` on the relay;
+  otherwise the request comes back failed in `outbox/done/`. Enabling a room
+  also lets the relay read and store its messages, so confirm that with the user.
+- While the relay's `send.enabled` switch is off, the request stays in
+  `outbox/pending/` with no result and may be sent once the switch is on.
+- Check `outbox/done/<id>.json` for the result. Before queuing the message again,
+  check the original id in both `outbox/done/` and `outbox/pending/`.
+- A failed result does not prove that nothing was sent. If its error contains
+  `[SEND_UNVERIFIED]` or leaves the delivery unclear, have the user look in the
+  chat first. A new request gets a new id, so it can send the message twice.
 
 ## Rules
 

@@ -1,24 +1,28 @@
 # Kakao Relay Bus Layout
 
-Contract between the dedicated-Mac relay (`maru-kakao-relay`) and consumers
+Contract between the dedicated-Mac relay (`agent-kakao-relay`) and consumers
 (Maru on the work Mac, this skill's send script). The bus is a plain folder
-kept in sync by an external tool (Dropbox/iCloud/Syncthing). Default root:
-`~/Dropbox/work/inbox/kakao-bridge`, configurable via
-`io.providers.kakao.relay_root` in `workspace.config.yaml`.
+kept in sync by an external tool (Dropbox/iCloud/Syncthing).
+
+There is no shared default. Set `io.providers.kakao.relay_root` in
+`workspace.config.yaml` to this machine's copy of the folder that the relay's
+own `sync_root` names. The paths may differ between machines (for example
+`~/Dropbox/work/inbox/kakao-bridge`), but both must be the same synced
+folder; otherwise requests are queued where the relay never looks.
 
 ## Tree
 
 ```
 kakao-bridge/
   status/relay.json                      # relay writes: state=running|paused, heartbeat_at,
-                                         #   last cycle, per-room counts, kmsg readiness, last error
+                                         #   last cycle, per-room counts, kakao.ready, last error
   rooms/rooms.json                       # relay writes: scanned chat list + managed /
                                          #   send_allowed / priority flags
   messages/<room-slug>/YYYY-MM-DD/<hhmmss>-<hash8>.json
                                          # relay writes: one kakao-msg/v1 envelope per message
   media/_incoming/                       # KakaoTalk download folder points here directly
   outbox/pending/<uuid>.json             # CONSUMERS write (atomic tmp+rename): kakao-send/v1
-  outbox/attachments/<uuid>-<name>       # CONSUMERS write: attachment for send-image
+  outbox/attachments/<uuid>-<name>       # CONSUMERS write: unused; the relay sends text only
   outbox/done/<uuid>.json                # relay writes: request + result appended
 ```
 
@@ -41,9 +45,10 @@ sides, so sync "conflicted copy" files cannot arise. Relay-local state
 
 Shaped so a literal copy into `inbox/drop/kakao/` is a valid staged message
 file (mirrors `inbox_drop::stage_message_json`'s `{provider, kind, message}`).
-`message.id` is a content hash (`sha256:<chat|sent_at|sender|text>`) because
-kmsg exposes no message ID; it doubles as the inbox `dedupe_key`
-(`dedupe: sha256`).
+`message.id` is a `sha256:` value the relay makes from room, minute, sender and
+text, because KakaoTalk shows no message ID. Identical messages in one minute
+get different ids, so use the supplied `id` as the inbox `dedupe_key`
+(`dedupe: sha256`) and never recompute it.
 
 ```json
 {
@@ -58,16 +63,19 @@ kmsg exposes no message ID; it doubles as the inbox `dedupe_key`
     "is_me": false,
     "text": "...",
     "sent_at": "2026-07-30T09:12:00+09:00",
+    "sent_at_estimated": false,
     "captured_at": "2026-07-30T09:15:02+09:00",
-    "engine": "kmsg",
+    "engine": "agent-kakao-driver",
     "attachments": [{ "type": "photo|file", "name": null, "path": null }]
   }
 }
 ```
 
-Notes: `sent_at` is approximate (kmsg exposes time-of-day only; the relay
-combines it with the read date). Room slugs are stable ASCII; the original
-Korean room name is preserved in `chat` and `rooms/rooms.json`.
+Notes: `sent_at` has minute precision. When `sent_at_estimated` is `true`, the
+date or time was inferred; do not treat it as observed. Envelopes from earlier
+relays may carry `maru-kakao-driver` or `kmsg` as `engine`. Room slugs are
+stable ASCII; the original Korean room name is preserved in `chat` and
+`rooms/rooms.json`.
 
 ### kakao-send/v1 — send request (`outbox/pending/<uuid>.json`)
 
@@ -77,13 +85,14 @@ Korean room name is preserved in `chat` and `rooms/rooms.json`.
   "id": "<uuid>",
   "chat": "RISE1-...",
   "text": "...",
-  "attachment": "outbox/attachments/<uuid>-report.pdf",
+  "attachment": null,
   "requested_by": "work-mac",
   "requested_at": "2026-07-30T09:20:00+00:00"
 }
 ```
 
-`attachment` is null or a bus-relative path under `outbox/attachments/`.
+Requests are text only. The relay fails any request whose `attachment` is not
+null, and does not send its text either.
 
 ### Send result (`outbox/done/<uuid>.json`)
 
@@ -97,16 +106,17 @@ Idempotency: a request id present in `outbox/done/` is never re-sent.
 
 ## Send safety rails (relay side)
 
-- `send.enabled` master switch, default off.
-- Per-room `send_allowed` allowlist, separate from the managed/read toggle.
-- Room re-resolved by exact display name against a fresh `kmsg chats` before
+- `send.enabled` master switch, default off. While it is off the relay leaves
+  requests in `outbox/pending/` with no result, and may send them once it is
+  turned on.
+- The room needs both `enabled: true` and `send_allowed: true`. `enabled` also
+  lets the relay read and store that room's messages; there is no send-only
+  setting.
+- Room re-resolved by exact display name against a fresh native chat scan before
   every send; no match = failed, never guessed.
 - One send in flight; global pause blocks both polling and sending.
 - Malformed or unknown-room requests land in `outbox/done/` marked failed.
-- Attachment sync race: a synced folder may deliver a small pending request
-  before its large attachment. A missing or still-syncing attachment is
-  treated as not-ready and retried each cycle for a 15-minute grace period
-  (from `requested_at`) before the request is failed terminally.
+- Requests with an attachment land in `outbox/done/` marked failed.
 
 ## Intake path (work Mac)
 

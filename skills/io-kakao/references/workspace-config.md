@@ -15,10 +15,12 @@ io:
         - message.send
 ```
 
-- `relay_root` - synced folder shared with the dedicated-Mac relay. See
+- `relay_root` - this machine's copy of the synced folder that the relay's
+  `sync_root` names; the path above is an example. Use an absolute or `~/` path:
+  Maru and the send script resolve a relative one from different folders. See
   `references/relay-layout.md` for the bus contract.
-- `message.send` - queued outbound send via `outbox/pending/`; gated by the
-  relay's `send.enabled` switch and per-room `send_allowed` allowlist.
+- `message.send` - queued outbound text via `outbox/pending/`; gated by the
+  relay's `send.enabled` switch and the room's `enabled` and `send_allowed`.
 
 Chat room names, monitor config paths, and local service state are
 workspace-local values.
