@@ -35,9 +35,12 @@ that filter. An empty or invalid inventory never expands to all pending items.
 Review and task extraction keep their own contracts.
 
 1. Parse the request:
-   - no channel: select all pending items or the item ID provided by the user.
-   - `<channel>`: select only pending items whose manifest `channel` matches
-     the configured `inbox.channels` key.
+   - With an explicit selection, process only the listed pending IDs and
+     pending items returned by intake for the listed drops, new or matched
+     by receipt. Review each item ID once. A channel filter can
+     only narrow that set. If nothing qualifies, keep the result empty.
+   - Without a selection or inventory, select all pending items, limited to
+     the matching manifest `channel` if an `inbox.channels` key was supplied.
    - `<channel> [context...]`: treat remaining words as processing context.
      Preserve free text as `metadata.processing_context`; parse `key=value`
      tokens into `metadata.processing_hints`.
@@ -109,7 +112,8 @@ Review and task extraction keep their own contracts.
    a receipt to `_state/index.jsonl`, read
    `../inbox-intake/references/receipt-schema.md`. In Maru review mode, skip this step;
    Maru performs the move and writes the receipt after the user confirms.
-10. Finish the run by moving copies it made redundant to the OS trash. A
+10. Preview redundant copies separately. Only with separate user confirmation
+    move the approved copies to the OS trash. A
     terminal original is a file in the original dirs of an item in `done/`,
     `duplicate/`, or `rejected/` (its `raw/` plus originals parked beside it);
     its manifest `files[].sha256` still counts after the file is trashed. A

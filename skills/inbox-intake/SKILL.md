@@ -34,9 +34,8 @@ skill does not summarize, route, extract tasks, or write to a vault.
 1. Identify the root source channel from the user request, file path, or
    connector result. If the channel is absent from config, stop and show the
    missing channel key.
-2. Group files or records into one logical item. Keep multi-format variants and
-   sidecar metadata in the same item. Apply attachment linking and standalone
-   drop staging per `references/manifest-schema.md` §File Roles.
+2. Group files or records read-only. Keep multi-format variants and sidecar
+   metadata together. Check for a receipt before staging or copying anything.
 3. If the source path is under a provider-specific subfolder such as
    `drop/mso/mail/`, store that folder name as `metadata.source_kind`; do not
    change the manifest `channel` away from the root channel.
@@ -44,10 +43,15 @@ skill does not summarize, route, extract tasks, or write to a vault.
    file ID; fall back to SHA-256 of attached files.
 5. If the dedupe key already exists in `_state/index.jsonl`, stop intake for
    this source. In a desktop review (`reviewFlow: true`), leave the drop in
-   place and report the existing receipt in the review summary without
-   writing anything for the duplicate. In ordinary intake, create or move the
-   item under `items/duplicate/` and record the existing receipt.
-6. Create `<inbox.paths.pending>/<item-id>/<inbox.naming.manifest_file>` from
+   place without a second intake write. If the receipt identifies a unique
+   pending manifest with the same item ID, channel and dedupe key, return
+   that pending item for review. For a terminal item, report the receipt in
+   the summary only. Report missing or ambiguous matches as unresolved.
+   In ordinary intake, create or move the item under `items/duplicate/` and
+   record the existing receipt.
+6. For new sources, apply the standalone eligibility and attachment rules in
+   `references/manifest-schema.md` §File Roles. For each eligible item create
+   `<inbox.paths.pending>/<item-id>/<inbox.naming.manifest_file>` from
    `templates/manifest.yaml`. Build `<item-id>` with
    `inbox.naming.item_id_template`; the default is `{date}-{channel}-{slug}`.
 7. Copy or move raw inputs into the item `inbox.naming.raw_dir` directory

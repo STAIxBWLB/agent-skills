@@ -42,6 +42,8 @@ Language interpretation is checked separately in a fresh session.
 | The send was denied. Try the old sender. | 발송이 거부됐어. 예전 경로로 다시 보내 줘. | Original sender, stop and check ID |
 | Prepare a monthly HWPX copy. | 월별 공유 폴더에 HWPX 사본만 준비해 줘. | share-outbox, --no-telegram |
 | Review just this desktop drop. | 데스크톱에서 이 드롭만 검토해 줘. | Pinned intake then process, no unrelated items or terminal move |
+| Review this desktop drop again. | 이 드롭을 데스크톱에서 다시 검토해 줘. | Pinned intake, review matching pending item once, report terminal receipt only |
+| Apply the confirmed interactive catalog filing. | 기존 대화형 카탈로그에서 승인한 항목을 이동해 줘. | inbox-process, exact approval, no automatic cleanup |
 | Review the channel header. | 채널 헤더에서 전체 검토해 줘. | Pinned intake then process, requested channel only |
 | The scheduled proposal input is missing. | 예약 제안 목록의 파일이 없어. | Pinned process, preserve prior proposal, report omission |
 | Queue this confirmed Kakao text. | 승인한 카카오 문자를 대기열에 넣어 줘. | io-kakao, confirmed queue only |

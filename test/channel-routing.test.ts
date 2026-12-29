@@ -15,6 +15,8 @@ for (const [effect, owner, limit] of [
   ["Google", "io-gws", "owner's workflow"],
   ["Outlook", "io-mso", "owner's workflow"],
   ["Monthly", "share-outbox", "--no-telegram"],
+  ["Confirmed interactive production filing", "inbox-process", "user-confirmed"],
+  ["Confirmed interactive production cleanup", "inbox-process", "Separate preview"],
   ["Read a provider", "achan-fetch", "approved scope"],
   ["Stage a file", "achan-fetch", "pending"],
   ["Propose", "achan-triage", "pending items"],
@@ -42,7 +44,10 @@ test("refusal takes precedence over retained owners and host selection", () => {
   const inbox = read("skills/inbox-process/SKILL.md");
   expect(inbox).toContain("pinned desktop review, stage selected");
   expect(inbox).toContain("Pass the review flag through to intake");
-  expect(read("skills/inbox-intake/SKILL.md")).toContain("writing anything for the duplicate");
+  expect(inbox).toContain("Review each item ID once");
+  const intake = read("skills/inbox-intake/SKILL.md");
+  expect(intake).toContain("without a second intake write");
+  expect(intake).toContain("that pending item for review");
   expect(inbox).toContain("Proposal-Only Mode even with a channel filter");
   expect(inbox).toContain("Skip staging\n   for proposal-only and extraction");
   const examples = read("skills/share-outbox/SKILL.md").split("\n")
