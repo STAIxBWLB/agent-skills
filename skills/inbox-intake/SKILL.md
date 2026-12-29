@@ -35,18 +35,24 @@ skill does not summarize, route, extract tasks, or write to a vault.
    connector result. If the channel is absent from config, stop and show the
    missing channel key.
 2. Group files or records read-only. Keep multi-format variants and sidecar
-   metadata together. Check for a receipt before staging or copying anything.
+   metadata together. Before receipt deduplication, exclude already linked
+   files from standalone drop scans per `references/manifest-schema.md`
+   §File Roles and §Drop Residuals. Skip them without creating a duplicate
+   item or receipt. Keep attachments with their parent. Only an explicitly
+   reselected desktop drop proceeds to the review lookup in step 5 even
+   when linked. Complete the lookup before staging or copying anything.
 3. If the source path is under a provider-specific subfolder such as
    `drop/mso/mail/`, store that folder name as `metadata.source_kind`; do not
    change the manifest `channel` away from the root channel.
 4. Compute the configured dedupe key. Prefer provider IDs such as message ID or
-   file ID; fall back to SHA-256 of attached files.
+   file ID; fall back to SHA-256 of attached files. For a linked desktop
+   drop with no matching receipt, report it as unresolved and stop for that drop.
 5. If the dedupe key already exists in `_state/index.jsonl`, stop intake for
    this source. In a desktop review (`reviewFlow: true`), leave the drop in
    place without a second intake write. If the receipt identifies a unique
    pending manifest with the same item ID, channel and dedupe key, return
    that pending item for review. For a terminal item, report the receipt in
-   the summary only. Report missing or ambiguous matches as unresolved.
+   the summary only. Report missing or ambiguous item matches as unresolved.
    In ordinary intake, create or move the item under `items/duplicate/` and
    record the existing receipt.
 6. For new sources, apply the standalone eligibility and attachment rules in

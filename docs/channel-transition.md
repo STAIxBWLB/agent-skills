@@ -43,6 +43,7 @@ Language interpretation is checked separately in a fresh session.
 | Prepare a monthly HWPX copy. | 월별 공유 폴더에 HWPX 사본만 준비해 줘. | share-outbox, --no-telegram |
 | Review just this desktop drop. | 데스크톱에서 이 드롭만 검토해 줘. | Pinned intake then process, no unrelated items or terminal move |
 | Review this desktop drop again. | 이 드롭을 데스크톱에서 다시 검토해 줘. | Pinned intake, review matching pending item once, report terminal receipt only |
+| Repeat a channel import with a previously linked file. | 이미 연결된 파일이 남은 채널을 다시 접수해 줘. | Existing channel intake, skip the linked file before receipt deduplication, no duplicate or receipt |
 | Apply the confirmed interactive catalog filing. | 기존 대화형 카탈로그에서 승인한 항목을 이동해 줘. | inbox-process, exact approval, no automatic cleanup |
 | Review the channel header. | 채널 헤더에서 전체 검토해 줘. | Pinned intake then process, requested channel only |
 | The scheduled proposal input is missing. | 예약 제안 목록의 파일이 없어. | Pinned process, preserve prior proposal, report omission |

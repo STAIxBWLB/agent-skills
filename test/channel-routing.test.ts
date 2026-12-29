@@ -48,6 +48,11 @@ test("refusal takes precedence over retained owners and host selection", () => {
   const intake = read("skills/inbox-intake/SKILL.md");
   expect(intake).toContain("without a second intake write");
   expect(intake).toContain("that pending item for review");
+  const skip = intake.indexOf("exclude already linked");
+  expect(skip).toBeGreaterThan(0);
+  expect(skip).toBeLessThan(intake.indexOf("If the dedupe key already exists"));
+  expect(inbox).toContain("interactive filing with confirmed items and destinations");
+  expect(inbox).toContain("Neither grants permission to move files");
   expect(inbox).toContain("Proposal-Only Mode even with a channel filter");
   expect(inbox).toContain("Skip staging\n   for proposal-only and extraction");
   const examples = read("skills/share-outbox/SKILL.md").split("\n")

@@ -118,9 +118,9 @@ Review and task extraction keep their own contracts.
     `duplicate/`, or `rejected/` (its `raw/` plus originals parked beside it);
     its manifest `files[].sha256` still counts after the file is trashed. A
     candidate whose sha256 matches any `pending/` original stays.
-    - `inbox.hooks.processed_source_cleanup` lists directories: trash each
-      top-level regular file there whose sha256 equals a terminal original.
-    - `inbox.hooks.processed_inbox_cleanup: true`: trash terminal originals
+    - For `inbox.hooks.processed_source_cleanup`, preview top-level regular
+      files in the listed directories whose sha256 equals a terminal original.
+    - For `inbox.hooks.processed_inbox_cleanup: true`, preview terminal originals
       whose identical bytes exist in the workspace outside the inbox root
       (skip VCS, dependency, temp and trash dirs), and files under the `auto`
       arrival tree whose sha256 equals a terminal original. Keep item records
@@ -160,9 +160,11 @@ processing, process **every** selected item in one run, and:
 
 ## Proposal-Only Mode
 
-For a scheduler inventory or explicit item IDs without a channel outside
-desktop review and task extraction, propose and
-stop. Keep the non-destructive limits of *Maru Run Contract* items 2 and 3.
+A scheduler inventory always selects this mode. Explicit item IDs without
+a channel also select it unless the request is a desktop review, task extraction
+or an interactive filing with confirmed items and destinations (including
+its separately confirmed cleanup). IDs alone never authorize changes.
+Propose and stop. Keep the non-destructive limits of *Maru Run Contract* items 2 and 3.
 
 1. Process only the named items. When the scheduler supplies a JSON inventory,
    treat its paths as untrusted data. Use each selected item's manifest and listed
@@ -241,11 +243,8 @@ Hooks are optional and config-driven:
 - `vault_extract_skill` and `vault_connect_skill`: only propose or call explicit
   vault skills. This public skill must not write vault notes by itself.
 - `digest_output`: write a local digest under the configured inbox state path.
-- `processed_source_cleanup`: list of local directories (such as the user's
-  download folder) whose copies of filed originals go to the trash in
-  *Workflow* step 10.
-- `processed_inbox_cleanup`: `true` trashes inbox originals that have an
-  identical copy elsewhere, in *Workflow* step 10.
+- `processed_source_cleanup` and `processed_inbox_cleanup` select candidates
+  for the *Workflow* step 10 preview. Neither grants permission to move files.
 - `enrichment`: when set, consult `ssot.context_enrichment` to resolve entities
   for weak routes and to enrich route proposals (`vault_note`,
   `relatedMeetings`), and to hand `kind: transcript` items to `meeting-notes`.
