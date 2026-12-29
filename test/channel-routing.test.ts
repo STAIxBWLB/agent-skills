@@ -10,7 +10,7 @@ const catalogNames = new Set(catalog.skills.map(s => s.name));
 const rows = rules.split("\n").filter(line => line.startsWith("| ") && !line.includes("---"))
   .map(line => line.split("|").slice(1, -1).map(cell => cell.trim()));
 
-for (const [effect, owner, limit] of [
+const routes = [
   ["KakaoTalk", "io-kakao", "no attachments"],
   ["Google", "io-gws", "owner's workflow"],
   ["Outlook", "io-mso", "owner's workflow"],
@@ -25,7 +25,9 @@ for (const [effect, owner, limit] of [
   ["Clean", "achan-file", "separate approval"],
   ["Prepare", "achan-send", "locally and stop"],
   ["Draft", "achan-send", "separate approval"],
-]) {
+];
+
+for (const [effect, owner, limit] of routes) {
   test(`routing contract: ${effect} has a single owner and boundary`, () => {
     const matches = rows.filter(row => row[0].startsWith(effect));
     expect(matches).toHaveLength(1);
@@ -34,6 +36,32 @@ for (const [effect, owner, limit] of [
     expect(catalogNames.has(owner)).toBe(!owner.startsWith("achan-"));
   });
 }
+
+test("bilingual fixtures cover each effect and keep pinned and legacy callers distinct", () => {
+  const owners = new Map(routes.map(([effect, owner]) => [effect, owner] as const));
+  owners.set("Refusal", "Original sender");
+  owners.set("Desktop drop", "Pinned intake then process");
+  owners.set("Desktop repeat", "Pinned intake");
+  owners.set("Desktop header", "Pinned intake then process");
+  owners.set("Catalog repeat", "inbox-intake");
+  owners.set("Catalog read", "io-gws");
+  owners.set("Scheduler", "Pinned process");
+  owners.set("Calendar", "Calendar owner");
+  owners.set("Task", "Task owner");
+  const section = read("docs/channel-transition.md").split("## Synthetic routing fixtures")[1].split("## Coverage")[0];
+  const fixtures = section.split("\n").filter(line => line.startsWith("| ")).slice(2);
+  for (const line of fixtures) {
+    const [effect, en, ko, result] = line.split("|").slice(1, -1).map(cell => cell.trim());
+    expect(en).toMatch(/[a-zA-Z]/);
+    expect(ko).toMatch(/[가-힣]/);
+    expect(result.split(",")[0]).toBe(owners.get(effect));
+    expect(result).toMatch(/, .+/);
+    expect(owners.delete(effect)).toBe(true);
+  }
+  expect([...owners.keys()]).toEqual([]);
+  expect(rules).toContain("no configured owner or pending request");
+  expect(read("skills/share-outbox/references/workspace-config.md")).toContain("--no-telegram");
+});
 
 test("refusal takes precedence over retained owners and host selection", () => {
   const refusal = rules.indexOf("Never retry through another path");
