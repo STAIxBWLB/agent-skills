@@ -39,14 +39,19 @@ dedicated-Mac relay performs the actual send:
 
 ```bash
 python3 scripts/kakao_send.py --work <workRoot> \
-  --chat "<exact room name>" --text "message" [--attachment /path/to/file]
+  --chat "<exact room name>" --text "message"
 ```
 
 - Always confirm with the user before sending to other people.
-- The room must be on the relay's `send_allowed` allowlist, and the relay's
-  `send.enabled` switch must be on; otherwise the request comes back failed
-  in `outbox/done/`.
-- Check `outbox/done/<id>.json` for the result.
+- Send text only. The relay fails any request with an attachment, including its
+  text.
+- The room needs both `enabled: true` and `send_allowed: true` on the relay;
+  otherwise the request comes back failed in `outbox/done/`. Enabling a room
+  also lets the relay read and store its messages, so confirm that with the user.
+- While the relay's `send.enabled` switch is off, the request stays in
+  `outbox/pending/` with no result and may be sent once the switch is on.
+- Check `outbox/done/<id>.json` for the result. Before queuing the message again,
+  check the original id in both `outbox/done/` and `outbox/pending/`.
 
 ## Rules
 
