@@ -45,8 +45,12 @@ Review and task extraction keep their own contracts.
      same guidance as trailing `<channel> [context...]`; treat its text
      identically. When an item's manifest already has
      `metadata.processing_context`, honor it as guidance on (re)processing.
-2. Only in interactive intake with a channel, stage unnormalized files under `drop_paths`
-   through `inbox-intake` before processing. In every run mode, inspect each channel's configured
+2. In interactive channel intake or a pinned desktop review, stage selected
+   drop files through `inbox-intake` before reviewing their pending manifests.
+   Pass the review flag through to intake and copy new drops in review mode.
+   For a channel header without a selection, stage its configured drops.
+   Never expand a selection of pending items to include drops. Skip staging
+   for proposal-only and extraction requests. In every mode inspect the configured
    `drop_paths` read-only and report each channel with a non-zero count of
    unlinked files, using `../inbox-intake/references/manifest-schema.md`
    §Drop Residuals and the `residual_counter` hook in §Hooks. Check the
@@ -152,7 +156,8 @@ processing, process **every** selected item in one run, and:
 
 ## Proposal-Only Mode
 
-For a scheduler inventory or explicit item IDs without a channel, propose and
+For a scheduler inventory or explicit item IDs without a channel outside
+desktop review and task extraction, propose and
 stop. Keep the non-destructive limits of *Maru Run Contract* items 2 and 3.
 
 1. Process only the named items. When the scheduler supplies a JSON inventory,

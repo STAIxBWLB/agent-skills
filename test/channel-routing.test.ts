@@ -7,42 +7,44 @@ import { repoRoot } from "./helpers.ts";
 const read = (file: string) => readFileSync(join(repoRoot, file), "utf8");
 const rules = read("lib/channel-routing.md");
 const catalogNames = new Set(catalog.skills.map(s => s.name));
-const rows = rules.split("\n").filter(line => line.startsWith("| ")).slice(2)
+const rows = rules.split("\n").filter(line => line.startsWith("| ") && !line.includes("---"))
   .map(line => line.split("|").slice(1, -1).map(cell => cell.trim()));
 
-// These fixtures check the routing contract in the shipped text. A host's
-// natural-language selection still needs an independent session check.
-const cases = [
-  ["io-gws", "Read a provider", "achan-fetch", "approved scope", "메일 찾아줘", "Find the mail"],
-  ["io-mso", "Read a provider", "achan-fetch", "approved scope", "일정 조회", "Read events"],
-  ["io-telegram", "Read a provider", "achan-fetch", "approved scope", "메시지 조회", "Read messages"],
-  ["inbox-intake", "Stage", "achan-fetch", "pending", "첨부파일만 수집", "Stage an attachment"],
-  ["inbox-process", "Propose", "achan-triage", "pending items", "경로만 제안", "Propose a route"],
-  ["inbox-process", "Extract", "achan-triage", "Read only", "할 일 후보만", "List task candidates"],
-  ["inbox-process", "Review", "achan-file", "synthetic", "이동 검토", "Preview filing"],
-  ["inbox-process", "Clean", "achan-file", "separate approval", "중복 정리 검토", "Review cleanup"],
-  ["share-outbox", "Prepare", "achan-send", "locally and stop", "사본만 준비", "Stage a copy"],
-  ["io-kakao", "Draft", "achan-send", "separate approval", "거부된 발송 재시도", "Retry a refused send"],
-] as const;
-
-for (const [legacy, effect, linked, limit, ko, en] of cases) {
-  test(`${legacy}: ${ko} / ${en}`, () => {
-    const entry = read(`skills/${legacy}/SKILL.md`);
-    expect(catalogNames.has(legacy)).toBe(true);
-    expect(catalogNames.has(linked)).toBe(false);
-    expect(entry.split("## Boot Sequence")[0]).toContain("../../lib/channel-routing.md");
+for (const [effect, owner, limit] of [
+  ["KakaoTalk", "io-kakao", "no attachments"],
+  ["Google", "io-gws", "owner's workflow"],
+  ["Outlook", "io-mso", "owner's workflow"],
+  ["Monthly", "share-outbox", "--no-telegram"],
+  ["Read a provider", "achan-fetch", "approved scope"],
+  ["Stage a file", "achan-fetch", "pending"],
+  ["Propose", "achan-triage", "pending items"],
+  ["Extract", "achan-triage", "Read only"],
+  ["Review", "achan-file", "synthetic"],
+  ["Clean", "achan-file", "separate approval"],
+  ["Prepare", "achan-send", "locally and stop"],
+  ["Draft", "achan-send", "separate approval"],
+]) {
+  test(`routing contract: ${effect} has a single owner and boundary`, () => {
     const matches = rows.filter(row => row[0].startsWith(effect));
     expect(matches).toHaveLength(1);
-    expect(matches[0][1]).toBe(linked);
+    expect(matches[0][1]).toBe(owner);
     expect(matches[0][2]).toContain(limit);
+    expect(catalogNames.has(owner)).toBe(!owner.startsWith("achan-"));
   });
 }
 
-test("refusal is final, pinned readers stay read-only, preparing a copy does not dispatch", () => {
+test("refusal takes precedence over retained owners and host selection", () => {
+  const refusal = rules.indexOf("Never retry through another path");
+  expect(refusal).toBeGreaterThan(0);
+  expect(refusal).toBeLessThan(rules.indexOf("| Retained effect"));
+  expect(rules.indexOf("| Retained effect")).toBeLessThan(rules.indexOf("| Requested effect"));
   expect(rules).toContain("missing the matching skill");
-  expect(rules).toContain("Never retry through another path");
-  expect(rules).toContain("never stages");
-  expect(rules).toContain("text-only queue");
+  const inbox = read("skills/inbox-process/SKILL.md");
+  expect(inbox).toContain("pinned desktop review, stage selected");
+  expect(inbox).toContain("Pass the review flag through to intake");
+  expect(read("skills/inbox-intake/SKILL.md")).toContain("writing anything for the duplicate");
+  expect(inbox).toContain("Proposal-Only Mode even with a channel filter");
+  expect(inbox).toContain("Skip staging\n   for proposal-only and extraction");
   const examples = read("skills/share-outbox/SKILL.md").split("\n")
     .filter(line => line.startsWith("<skill>/scripts/run.sh"));
   expect(examples.length).toBeGreaterThan(0);

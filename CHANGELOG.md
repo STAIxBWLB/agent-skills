@@ -6,6 +6,8 @@ All notable changes to Agent Skills and the historical skill bundle are document
 
 ### Changed
 
+- Channel skills choose one owner per effect. Desktop drop intake, relay queueing and task or calendar writers keep their existing contracts. Proposal batches use the supplied inventory and respect its output list. Local preparation examples suppress Telegram delivery (#237).
+
 - The npm package needs Bun 1.5.0 or later (`engines.bun`), the version CI and the release workflow run. The compiled `askill` still runs without Bun (#222).
 - `io-kakao` describes `agent-kakao-relay`: text-only sends, both room settings a send needs, requests that stay pending while sending is off, and the envelope fields it writes. The send script's documented exit codes match its behaviour (#238).
 

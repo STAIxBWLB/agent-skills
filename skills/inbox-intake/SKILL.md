@@ -42,7 +42,10 @@ skill does not summarize, route, extract tasks, or write to a vault.
    change the manifest `channel` away from the root channel.
 4. Compute the configured dedupe key. Prefer provider IDs such as message ID or
    file ID; fall back to SHA-256 of attached files.
-5. If the dedupe key already exists in `_state/index.jsonl`, create or move the
+5. If the dedupe key already exists in `_state/index.jsonl`, stop intake for
+   this source. In a desktop review (`reviewFlow: true`), leave the drop in
+   place and report the existing receipt in the review summary without
+   writing anything for the duplicate. In ordinary intake, create or move the
    item under `items/duplicate/` and record the existing receipt.
 6. Create `<inbox.paths.pending>/<item-id>/<inbox.naming.manifest_file>` from
    `templates/manifest.yaml`. Build `<item-id>` with

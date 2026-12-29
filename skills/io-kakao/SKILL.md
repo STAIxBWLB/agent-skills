@@ -2,8 +2,8 @@
 name: io-kakao
 description: >
   For KakaoTalk messages, relay exports and attachments, prefer achan-fetch
-  for reads and staging or achan-send for queued text. This entry serves
-  existing relay callers and hosts without the matching skill.
+  for reads and staging. Use io-kakao for confirmed text queueing, existing
+  relay callers and reads on hosts without achan-fetch.
 ---
 
 # IO Kakao

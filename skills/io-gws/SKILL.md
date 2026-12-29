@@ -2,8 +2,9 @@
 name: io-gws
 description: >
   For Google Workspace mail, files, calendars and tasks, prefer achan-fetch
-  for reads and staging or achan-send for changes. This entry serves existing
-  gws callers and hosts without the matching skill.
+  for reads and staging or achan-send for mail and Drive changes. Keep
+  calendar and task writes with their owner. Use io-gws for authorized
+  provider primitives and hosts without the matching skill.
 ---
 
 # IO GWS

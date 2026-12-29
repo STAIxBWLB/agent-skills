@@ -2,9 +2,9 @@
 name: io-mso
 description: >
   For Outlook, Teams, OneDrive, SharePoint, OneNote, Planner and To Do, prefer
-  achan-fetch for reads and staging or achan-send for changes. This entry
-  serves existing Microsoft 365 CLI callers and hosts without the matching
-  skill.
+  achan-fetch for reads and staging or achan-send for supported mail, chat
+  and file changes. Use io-mso for delegated calendar, Planner and To Do
+  primitives within their owner's workflow and for catalog-only hosts.
 ---
 
 # IO MSO
