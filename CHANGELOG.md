@@ -4,6 +4,8 @@ All notable changes to Agent Skills and the historical skill bundle are document
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-30
+
 ### Changed
 
 - Channel skills choose one owner per effect. Desktop drop intake, relay queueing and task or calendar writers keep their existing contracts. Proposal batches use the supplied inventory and respect its output list (#237).
