@@ -35,7 +35,8 @@ layout and schemas are defined in `references/relay-layout.md`.
 ## Send (queued, relay)
 
 Use `scripts/kakao_send.py` to enqueue a `kakao-send/v1` request; the
-dedicated-Mac relay performs the actual send:
+dedicated-Mac relay performs the actual send. The script needs Python 3.10 or
+later:
 
 ```bash
 python3 scripts/kakao_send.py --work <workRoot> \
@@ -52,6 +53,9 @@ python3 scripts/kakao_send.py --work <workRoot> \
   `outbox/pending/` with no result and may be sent once the switch is on.
 - Check `outbox/done/<id>.json` for the result. Before queuing the message again,
   check the original id in both `outbox/done/` and `outbox/pending/`.
+- A failed result does not prove that nothing was sent. If its error contains
+  `[SEND_UNVERIFIED]` or leaves the delivery unclear, have the user look in the
+  chat first. A new request gets a new id, so it can send the message twice.
 
 ## Rules
 
