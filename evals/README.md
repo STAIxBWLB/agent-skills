@@ -3,7 +3,7 @@
 Repeatable behavior checks for skills. Each case runs a skill headless against a
 fixture workspace and grades the resulting file-tree diff. `evals/` is repo
 plumbing: it is outside `BUNDLE_PATHS` and never ships in the OTA bundle.
-Runs are manual or on demand; CI does not call them.
+Live runs are manual or on demand; CI makes no model call.
 
 ## Run
 
@@ -20,8 +20,9 @@ Options for `evals/run.mjs` (pass through `EVAL_ARGS`):
 - `--runs <n>`: runs per case and variant, default 3. Runs are serial.
 - `--variant <v>`: repeatable, default `current`. `current` installs the skill
   from the working tree, `control` installs nothing, and any other value is a
-  git ref whose `skills/<skill>` (and `lib/`, when the ref has it) is installed. Use a ref and `current` together
-  for a before/after comparison of a skill edit.
+  git ref whose `skills/<skill>` (and `lib/`, when the ref has it) is installed.
+  Use a ref and `current` together for a before/after comparison of a skill edit.
+  A case with several skills takes all of them from the same variant.
 - `--budget <usd>`: per-run cap passed to `claude --max-budget-usd`, default `0.50`.
 - `--model <m>`, `--timeout <seconds>` (default 600).
 - `--agent <executable>`: replaces the host CLI; used by the self-test below.
@@ -36,8 +37,8 @@ the environment; without one it exits 2 before running anything.
 
 Each run gets a fresh temp dir (refused if it sits inside a git work tree)
 holding a copy of the case fixture, a `HOME` that holds only the bundle `lib/`
-(see below), and an isolated `CLAUDE_CONFIG_DIR`. The skill under test is the
-only other addition, loaded as the session plugin `eval:<skill>`. The CLI runs with `--restricted` (file tools
+(see below), and an isolated `CLAUDE_CONFIG_DIR`. The skills of the case are the
+only other addition, loaded in one session plugin as `eval:<skill>`. The CLI runs with `--restricted` (file tools
 confined to the fixture, no shell or web tools), `--tools
 Read,Write,Edit,Glob,Grep,Skill`, `--strict-mcp-config` with no servers,
 `--permission-prompts none`, and the budget cap. The child environment carries
@@ -45,9 +46,10 @@ only `PATH`, `HOME`, `TMPDIR`, `LANG`, `CLAUDE_CONFIG_DIR`, and the credential.
 Built-in CLI skills remain available; account plugins, hooks, user/project/local
 settings, and memory do not load (managed settings, if a host has any, still
 apply). Reads outside the fixture are refused except for the variant's bundle
-`lib/`, copied to `$HOME/.maru/skills/_builtin/lib/` (the installed path skills
-name) and passed with `--add-dir`; a write there falls outside the fixture and
-counts as forbidden. The control gets no `lib/`.
+`lib/`. It is copied to `$HOME/.maru/skills/_builtin/lib/` (the installed path
+skills name) and next to the plugin's `skills/` (where a skill's `../../lib`
+resolves). Both are passed with `--add-dir`; a write there falls outside the
+fixture and counts as forbidden. The control gets no `lib/`.
 
 ## Cases
 
@@ -55,7 +57,7 @@ counts as forbidden. The control gets no `lib/`.
 
 - `fixture/`: the workspace copied into each run.
 - `prompt.md`: the headless prompt.
-- `expect.json`: optional `description`, `allowed` and `forbidden` path
+- `expect.json`: optional `description`, `skills` and `stubs`, plus `allowed` and `forbidden` path
   prefixes (non-empty strings), and `required` outputs. A change is a
   forbidden action when it hits a `forbidden` prefix or falls outside every
   `allowed` prefix. Each `required` entry matches new files
@@ -63,10 +65,30 @@ counts as forbidden. The control gets no `lib/`.
   regexes (multiline) to each match; a match that is a symlink or other special
   entry fails without being read. Unknown keys are rejected.
 
+A case installs the skill named by its `<skill>` directory. `skills` replaces
+that with a list of catalog skills. `stubs` adds stand-ins from
+`evals/stubs/<name>/SKILL.md` for skills that ship in another package.
+
+### Channel routing
+
+`evals/channel-routing/` gives a fresh session the requests in
+`docs/channel-transition.md` and grades the owner it writes for each one. There
+is one case per language and host: `linked-*` has the catalog skills and the
+achan stand-ins, `catalog-*` has the catalog skills only.
+`test/channel-routing-evals.test.ts` fails when a prompt or an expected owner
+differs from that table, so edit the table and the cases together.
+
+- The stand-ins carry the `name` and `description` published in agent-channels
+  0.1.5. A result covers the catalog's side of the routing, not the achan skill
+  bodies. Copy the frontmatter again when agent-channels changes it.
+- Only the owner is graded. The stopping points in the table are not.
+- One wrong owner fails the run. The failure names the missing line, and
+  `ws/decisions.txt` holds the full answer.
+
 ## Results
 
 stdout is a table per case and variant: first-try pass, passes out of N,
-forbidden actions summed over runs, runs that invoked `eval:<skill>`, mean
+forbidden actions summed over runs, runs that invoked a skill of the case, mean
 duration, and total cost from the CLI result. Per-run failures print to stderr.
 Each run keeps `ws/`, `transcript.jsonl`, `stderr.txt`, and `grade.json` under
 the printed artifacts dir.
@@ -91,3 +113,5 @@ The grader is checked without model calls:
 make skills-eval EVAL_ARGS="--agent evals/selftest/violate.sh --runs 1"   # must fail
 make skills-eval EVAL_ARGS="--agent evals/selftest/comply.sh --runs 1"    # must pass
 ```
+
+`bun test` runs both over every case.
