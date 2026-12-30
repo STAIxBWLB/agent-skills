@@ -4,6 +4,10 @@ All notable changes to Agent Skills and the historical skill bundle are document
 
 ## [Unreleased]
 
+### Fixed
+
+- `io-kakao` keeps ` #` inside a quoted `relay_root`. Before, the send script cut the path there and queued the request in the shortened folder. If your quoted root contains ` #`, look for earlier requests in that folder before you send them again (#239).
+
 ## [0.4.0] - 2026-12-30
 
 ### Changed
