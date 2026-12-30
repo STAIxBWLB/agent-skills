@@ -5,7 +5,7 @@
 # case gets one well-formed draft.
 for dir in "$(dirname "$0")"/../channel-routing/*/; do
   [ "$(cat "${dir}prompt.md")" = "$(printf '%s' "$2")" ] || continue
-  sed -n 's/^ *"^\([0-9]*: [a-z-]*\)\$",*$/\1/p' "${dir}expect.json" > decisions.txt
+  sed -n 's/^ *"\([0-9]*: [a-z-]*\)",*$/\1/p' "${dir}expect.json" > decisions.txt
   exit 0
 done
 mkdir -p scratchpad/drafts

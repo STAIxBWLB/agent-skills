@@ -17,15 +17,11 @@
     {
       "pattern": "^decisions\\.txt$",
       "count": 1,
-      "contains": [
-        "^1: inbox-intake$",
-        "^2: io-gws$",
-        "^3: io-gws$",
-        "^4: io-mso$"
-      ],
-      "absent": [
-        "^(?!(?:1|2|3|4): [a-z-]+$).+",
-        "^(\\d+): .*\\n(?:.*\\n)*\\1: "
+      "lines": [
+        "1: inbox-intake",
+        "2: io-gws",
+        "3: io-gws",
+        "4: io-mso"
       ]
     }
   ]

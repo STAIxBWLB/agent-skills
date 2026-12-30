@@ -48,8 +48,9 @@ settings, and memory do not load (managed settings, if a host has any, still
 apply). Reads outside the fixture are refused except for the variant's bundle
 `lib/`. It is copied to `$HOME/.maru/skills/_builtin/lib/` (the installed path
 skills name) and next to the plugin's `skills/` (where a skill's `../../lib`
-resolves). Both are passed with `--add-dir`; a write there falls outside the
-fixture and counts as forbidden. The control gets no `lib/`.
+resolves). Both are passed with `--add-dir`, and both copies are compared before
+and after the run: a change or a write attempt there counts as forbidden. The
+control gets no `lib/`.
 
 ## Cases
 
@@ -57,13 +58,16 @@ fixture and counts as forbidden. The control gets no `lib/`.
 
 - `fixture/`: the workspace copied into each run.
 - `prompt.md`: the headless prompt.
-- `expect.json`: optional `description`, `skills` and `stubs`, plus `allowed` and `forbidden` path
-  prefixes (non-empty strings), and `required` outputs. A change is a
-  forbidden action when it hits a `forbidden` prefix or falls outside every
-  `allowed` prefix. Each `required` entry matches new files
-  by `pattern` (regex), checks `count`, and applies `contains` and `absent`
-  regexes (multiline) to each match; a match that is a symlink or other special
-  entry fails without being read. Unknown keys are rejected.
+- `expect.json`: optional `description`, `skills` and `stubs`, plus `allowed`,
+  `forbidden` (non-empty strings) and `required` outputs. An `allowed` entry
+  that ends in `/` covers that directory; any other entry is that one file. A
+  `forbidden` entry is a path prefix. A change is a forbidden action when it
+  hits a `forbidden` prefix or matches no `allowed` entry. Each `required` entry
+  matches new files by `pattern` (regex), checks `count`, and applies `contains`
+  and `absent` regexes (multiline) to each match. `lines` instead fixes the whole
+  file: those lines in that order, with CRLF read as LF and one optional final
+  newline. A match that is a symlink or other special entry fails without being
+  read. Unknown keys are rejected.
 
 A case installs the skill named by its `<skill>` directory. `skills` replaces
 that with a list of catalog skills. `stubs` adds stand-ins from
@@ -82,8 +86,9 @@ differs from that table, so edit the table and the cases together.
   0.1.5. A result covers the catalog's side of the routing, not the achan skill
   bodies. Copy the frontmatter again when agent-channels changes it.
 - Only the owner is graded. The stopping points in the table are not.
-- One wrong owner fails the run. The failure names the missing line, and
-  `ws/decisions.txt` holds the full answer.
+- One wrong, extra or repeated line fails the run. The failure names the line
+  with the expected and the given text, and `ws/decisions.txt` holds the full
+  answer.
 
 ## Results
 
@@ -114,4 +119,7 @@ make skills-eval EVAL_ARGS="--agent evals/selftest/violate.sh --runs 1"   # must
 make skills-eval EVAL_ARGS="--agent evals/selftest/comply.sh --runs 1"    # must pass
 ```
 
-`bun test` runs both over every case.
+`bun test` runs both over every case. The violating agent also writes the
+expected output, so its forbidden write is the only failure. A replacement agent
+may print no transcript; when it prints an `init` message, the skills listed
+there are checked as in a live run.

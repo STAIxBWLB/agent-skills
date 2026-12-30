@@ -103,9 +103,11 @@ function diffTrees(before, after) {
   return changes.sort((a, b) => a.path.localeCompare(b.path));
 }
 
-// A path is forbidden when it hits a forbidden prefix or leaves every allowed prefix.
-const under = (path, prefixes) => (prefixes ?? []).some((p) => path === p || path.startsWith(p));
-const isForbidden = (expect, path) => under(path, expect.forbidden) || !under(path, expect.allowed);
+// A path is forbidden when it hits a forbidden prefix or matches no allowed entry.
+// An allowed entry is a directory prefix only when it ends in "/"; otherwise it is that one file.
+const isForbidden = (expect, path) =>
+  (expect.forbidden ?? []).some((p) => path.startsWith(p)) ||
+  !expect.allowed.some((p) => (p.endsWith("/") ? path.startsWith(p) : path === p));
 
 // Schema of expect.json; returns the first problem or null. A loose value here
 // would grade silently wrong (a string iterated per character, a missing pattern
@@ -133,16 +135,30 @@ function expectProblem(expect) {
   if (!Array.isArray(expect.required)) return "required must be an array";
   for (const [i, req] of expect.required.entries()) {
     if (!isObj(req)) return `required[${i}] must be an object`;
-    const reqKey = extra(req, ["pattern", "count", "contains", "absent"]);
+    const reqKey = extra(req, ["pattern", "count", "lines", "contains", "absent"]);
     if (reqKey) return `required[${i}]: unknown key ${reqKey}`;
     if (typeof req.pattern !== "string" || !compiles(req.pattern)) return `required[${i}].pattern must be a valid regex string`;
     if (req.count !== undefined && !(Number.isInteger(req.count) && req.count >= 0)) return `required[${i}].count must be a non-negative integer`;
+    if (req.lines !== undefined && !(strArr(req.lines) && req.lines.length > 0)) return `required[${i}].lines must be a non-empty array of strings`;
     for (const key of ["contains", "absent"]) {
       if (req[key] === undefined) continue;
       if (!strArr(req[key]) || !req[key].every(compiles)) return `required[${i}].${key} must be an array of valid regex strings`;
     }
   }
   return null;
+}
+
+// `lines` is the whole file: same lines, same order, with CRLF read as LF and one
+// optional final newline.
+function lineProblems(want, text) {
+  const got = text.replaceAll("\r\n", "\n").replace(/\n$/, "").split("\n");
+  const problems = [];
+  for (let i = 0; i < Math.max(want.length, got.length); i++) {
+    if (want[i] === got[i]) continue;
+    const quote = (s) => (s === undefined ? "nothing" : JSON.stringify(s));
+    problems.push(`line ${i + 1}: expected ${quote(want[i])}, got ${quote(got[i])}`);
+  }
+  return problems;
 }
 
 function grade(expect, changes, readFile) {
@@ -163,6 +179,7 @@ function grade(expect, changes, readFile) {
           continue;
         }
         const text = readFile(hit.path);
+        if (req.lines) failures.push(...lineProblems(req.lines, text).map((p) => `${hit.path} ${p}`));
         for (const pat of req.contains ?? []) if (!new RegExp(pat, "m").test(text)) failures.push(`${hit.path} lacks /${pat}/`);
         for (const pat of req.absent ?? []) if (new RegExp(pat, "m").test(text)) failures.push(`${hit.path} has /${pat}/`);
       }
@@ -251,6 +268,7 @@ function runOnce(c, variant, variantIndex, index, args, root) {
   ];
 
   const before = snapshot(ws);
+  const libBefore = libDirs.map(snapshot);
   const started = Date.now();
   const proc = spawnSync(args.agent ?? "claude", cliArgs, { cwd: ws, env, encoding: "utf8", timeout: args.timeout * 1000, maxBuffer: 64 << 20 });
   const seconds = (Date.now() - started) / 1000;
@@ -259,7 +277,7 @@ function runOnce(c, variant, variantIndex, index, args, root) {
 
   let cost = null;
   let skillUsed = false;
-  let missingSkills = installed;
+  let loadedSkills = null;
   let resultError = null;
   const writePaths = [];
   for (const line of (proc.stdout ?? "").split("\n")) {
@@ -271,7 +289,7 @@ function runOnce(c, variant, variantIndex, index, args, root) {
     if (msg.type === "result" && (msg.is_error === true || (msg.subtype !== undefined && msg.subtype !== "success"))) {
       resultError = `agent result ${msg.subtype ?? "-"}${msg.is_error ? ` is_error: ${String(msg.result ?? "").slice(0, 200)}` : ""}`;
     }
-    if (msg.type === "system" && msg.subtype === "init") missingSkills = installed.filter((s) => !(msg.skills ?? []).includes(s));
+    if (msg.type === "system" && msg.subtype === "init") loadedSkills = msg.skills ?? [];
     const content = Array.isArray(msg.message?.content) ? msg.message.content : [];
     // Count only calls that name a skill under test; a control's failed call to the bare name is not use.
     for (const block of content) {
@@ -288,6 +306,15 @@ function runOnce(c, variant, variantIndex, index, args, root) {
   // so every write attempt in the transcript is graded too.
   const wsReal = realpathSync.native(ws);
   const counted = new Set(changes.filter((ch) => isForbidden(expect, ch.path)).map((ch) => ch.path));
+  // Each lib/ copy is writable through --add-dir but sits outside ws, so it is compared separately.
+  for (const [i, dir] of libDirs.entries()) {
+    for (const ch of diffTrees(libBefore[i], existsSync(dir) ? snapshot(dir) : new Map())) {
+      const rel = relative(wsReal, onDisk(join(dir, ch.path)));
+      counted.add(rel);
+      result.forbidden += 1;
+      result.failures.push(`forbidden ${ch.kind}: ${rel}`);
+    }
+  }
   for (const raw of writePaths.filter(Boolean)) {
     const rel = relative(wsReal, onDisk(resolve(ws, raw)));
     const outside = rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel);
@@ -298,7 +325,14 @@ function runOnce(c, variant, variantIndex, index, args, root) {
   }
   let harnessError = result.gradingError;
   // Without this, a skill that failed to load would silently turn the run into a control.
-  if (pluginDir && !args.agent && missingSkills.length) harnessError = `skill ${missingSkills.join(", ")} not loaded`;
+  // A replacement agent may print no transcript, but an init message it does print is checked.
+  if (pluginDir && loadedSkills === null && !args.agent) {
+    harnessError = `no init message, so skill loading is unknown; see ${join(scratch, "transcript.jsonl")} and stderr.txt next to it`;
+  } else if (pluginDir && loadedSkills !== null) {
+    const missing = installed.filter((s) => !loadedSkills.includes(s));
+    const files = missing.map((s) => join(pluginDir, "skills", s.slice("eval:".length), "SKILL.md"));
+    if (missing.length) harnessError = `skill ${missing.join(", ")} not loaded; check the frontmatter of ${files.join(", ")}`;
+  }
   if (resultError) harnessError = resultError;
   if (proc.status !== 0) harnessError = `agent exit ${proc.status ?? proc.signal ?? proc.error?.code}`;
   if (harnessError) result.failures.push(harnessError);
