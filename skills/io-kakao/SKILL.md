@@ -65,7 +65,8 @@ python3 scripts/kakao_send.py --work <workRoot> \
   the configured `secrets.root` (with `.secrets` kept only as a legacy compatibility symlink).
 - Group related messages into one inbox item when they form one topic.
 - Do not classify messages or create tasks directly; use `inbox-process`.
-- Use file hashes when source-native message IDs are unavailable.
+- Use the relay's `message.id` as the dedupe key. Use a file hash only for input
+  that has no `message.id`, such as an export or a downloaded file.
 
 ## References
 

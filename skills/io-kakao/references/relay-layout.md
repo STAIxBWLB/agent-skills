@@ -125,3 +125,13 @@ copies new envelopes into `inbox/drop/kakao/messages/` and stable media
 files into `inbox/drop/kakao/files/` (matching the channel `source_kinds`
 mapping); from there the normal `inbox-intake` → `inbox-process kakao`
 pipeline runs (classification and routing stay confirmation-gated).
+
+The media step reads only files directly under `media/_incoming/`. It needs two
+relay settings:
+
+- `files.download_dir` names `media/_incoming` under the relay's `sync_root`,
+  the same folder as KakaoTalk's "Download to:" setting.
+- `files.room_folders` is `false`, the default. When it is `true`, the relay
+  moves each finished download to `media/_incoming/<room-slug>/`, and this step
+  skips it. A consumer that supports room folders finds the file through
+  `saved_path` in `media/captured.jsonl`, an absolute path on the relay machine.
