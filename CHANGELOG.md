@@ -4,6 +4,13 @@ All notable changes to Agent Skills and the historical skill bundle are document
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-31
+
+### Changed
+
+- `inbox-process` in Proposal-Only Mode takes drop residual counts only from `inbox.hooks.residual_counter` and never scans drops itself. Without the hook it reports the check as unavailable and continues with the selected items. Set the hook to keep these counts. Other modes are unchanged (#247).
+- `io-kakao` names the two relay settings that media intake needs and prefers the relay's `message.id` as the dedupe key (#244).
+
 ### Fixed
 
 - `io-kakao` keeps ` #` inside a quoted `relay_root`. Before, the send script cut the path there and queued the request in the shortened folder. If your quoted root contains ` #`, look for earlier requests in that folder before you send them again (#239).
