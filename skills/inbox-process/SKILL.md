@@ -53,9 +53,10 @@ Review and task extraction keep their own contracts.
    Pass the review flag through to intake and copy new drops in review mode.
    For a channel header without a selection, stage its configured drops.
    Never expand a selection of pending items to include drops. Skip staging
-   for proposal-only and extraction requests. In every mode inspect the configured
-   `drop_paths` read-only and report each channel with a non-zero count of
-   unlinked files, using `../inbox-intake/references/manifest-schema.md`
+   for proposal-only and extraction requests. In Proposal-Only Mode, follow
+   the `residual_counter` rule in §Hooks. In all other modes, inspect the
+   configured `drop_paths` read-only and report each channel with a non-zero
+   count of unlinked files using `../inbox-intake/references/manifest-schema.md`
    §Drop Residuals and the `residual_counter` hook in §Hooks. Check the
    requested channel after staging.
 3. Read each `inbox.naming.manifest_file` and verify
@@ -171,12 +172,9 @@ Propose and stop. Keep the non-destructive limits of *Maru Run Contract* items 2
    sources directly. Reuse unchanged reads across the batch. On missing, unsafe
    or inconsistent input, hold that item and report the reason instead of
    searching for replacements. Leave its existing proposal untouched.
-   Inspect each channel's configured `drop_paths`
-   read-only and report non-zero unlinked file counts per channel in the proposal
-   output using `../inbox-intake/references/manifest-schema.md` §Drop Residuals
-   and the `residual_counter` hook in §Hooks;
-   never move or stage drop files. Read static configuration, registry, and
-   schemas once per batch rather than once per item.
+   Follow the `residual_counter` rule in §Hooks. Include non-zero per-channel
+   counts or the unavailable check in the proposal output. Never move or stage
+   drop files. Read static configuration, registry, and schemas once per batch.
 2. Write `inbox.naming.extracted_file`, `inbox.naming.summary_file` and
    `inbox.naming.route_file` inside each item's directory. Only update
    `metadata.processing_context` / `metadata.processing_hints` when the caller
@@ -233,8 +231,13 @@ Hooks are optional and config-driven:
   of hashing in prose, using the same §Drop Residuals contract. Its stdout is a
   JSON object mapping every configured channel to a non-negative integer count.
   On failure, malformed output, or a missing channel, report the check as
-  unavailable, name the missing capability, and give the next step; do not
+  unavailable, name the missing capability, and give the next step. Never
   infer zero. This read-only check is not a follow-up skill.
+  In Proposal-Only Mode, use this hook as the sole source of residual counts.
+  Even with shell access, never scan or hash drops or read unselected item
+  manifests for this check. If the hook is unset, report the check as
+  unavailable and suggest configuring `inbox.hooks.residual_counter`.
+  Continue with the selected items even when the check is unavailable.
 - `route_validator`: optional trusted read-only argv list. Append the batch's
   route file paths as separate trailing arguments and invoke without a shell.
   Include its output as advisory in the proposal; this is not a follow-up skill.
