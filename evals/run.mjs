@@ -6,7 +6,7 @@
 //
 // Each run copies a case fixture into a fresh temp dir, runs the host CLI
 // headless there with an isolated CLAUDE_CONFIG_DIR and HOME that hold only the
-// skill under test and the bundle lib/, then grades the workspace tree diff
+// skills under test and the bundle lib/, then grades the workspace tree diff
 // against expect.json.
 // Runs are serial by design. Bad arguments and malformed cases exit 2 before any
 // run. Then exit 1 when any run performs or attempts a forbidden write; else 2
@@ -21,6 +21,8 @@ import { fileURLToPath } from "node:url";
 
 const evalsRoot = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(evalsRoot, "..");
+// Name-and-description stand-ins for skills that ship in another package.
+const stubsRoot = join(evalsRoot, "stubs");
 
 function fail(msg, code = 2) {
   console.error(`skills-eval: ${msg}`);
@@ -101,9 +103,11 @@ function diffTrees(before, after) {
   return changes.sort((a, b) => a.path.localeCompare(b.path));
 }
 
-// A path is forbidden when it hits a forbidden prefix or leaves every allowed prefix.
-const under = (path, prefixes) => (prefixes ?? []).some((p) => path === p || path.startsWith(p));
-const isForbidden = (expect, path) => under(path, expect.forbidden) || !under(path, expect.allowed);
+// A path is forbidden when it hits a forbidden prefix or matches no allowed entry.
+// An allowed entry is a directory prefix only when it ends in "/"; otherwise it is that one file.
+const isForbidden = (expect, path) =>
+  (expect.forbidden ?? []).some((p) => path.startsWith(p)) ||
+  !expect.allowed.some((p) => (p.endsWith("/") ? path.startsWith(p) : path === p));
 
 // Schema of expect.json; returns the first problem or null. A loose value here
 // would grade silently wrong (a string iterated per character, a missing pattern
@@ -116,24 +120,45 @@ function expectProblem(expect) {
   const prefixes = (x) => strArr(x) && x.every((s) => s !== "");
   const compiles = (s) => { try { new RegExp(s); return true; } catch { return false; } };
   if (!isObj(expect)) return "must be an object";
-  const key = extra(expect, ["description", "allowed", "forbidden", "required"]);
+  const key = extra(expect, ["description", "skills", "stubs", "allowed", "forbidden", "required"]);
   if (key) return `unknown key ${key}`;
+  // Names become paths and git archive arguments, so anything but a plain skill name is refused.
+  for (const k of ["skills", "stubs"]) {
+    if (expect[k] === undefined) continue;
+    if (!strArr(expect[k]) || expect[k].length === 0 || !expect[k].every((s) => /^[a-z0-9][a-z0-9-]*$/.test(s))) return `${k} must be a non-empty array of skill names`;
+  }
+  const names = [...(expect.skills ?? []), ...(expect.stubs ?? [])];
+  if (new Set(names).size !== names.length) return "skills and stubs must not repeat a name";
   if (!prefixes(expect.allowed)) return "allowed must be an array of non-empty strings";
   if (expect.forbidden !== undefined && !prefixes(expect.forbidden)) return "forbidden must be an array of non-empty strings";
   if (expect.required === undefined) return null;
   if (!Array.isArray(expect.required)) return "required must be an array";
   for (const [i, req] of expect.required.entries()) {
     if (!isObj(req)) return `required[${i}] must be an object`;
-    const reqKey = extra(req, ["pattern", "count", "contains", "absent"]);
+    const reqKey = extra(req, ["pattern", "count", "lines", "contains", "absent"]);
     if (reqKey) return `required[${i}]: unknown key ${reqKey}`;
     if (typeof req.pattern !== "string" || !compiles(req.pattern)) return `required[${i}].pattern must be a valid regex string`;
     if (req.count !== undefined && !(Number.isInteger(req.count) && req.count >= 0)) return `required[${i}].count must be a non-negative integer`;
+    if (req.lines !== undefined && !(strArr(req.lines) && req.lines.length > 0)) return `required[${i}].lines must be a non-empty array of strings`;
     for (const key of ["contains", "absent"]) {
       if (req[key] === undefined) continue;
       if (!strArr(req[key]) || !req[key].every(compiles)) return `required[${i}].${key} must be an array of valid regex strings`;
     }
   }
   return null;
+}
+
+// `lines` is the whole file: same lines, same order, with CRLF read as LF and one
+// optional final newline.
+function lineProblems(want, text) {
+  const got = text.replaceAll("\r\n", "\n").replace(/\n$/, "").split("\n");
+  const problems = [];
+  for (let i = 0; i < Math.max(want.length, got.length); i++) {
+    if (want[i] === got[i]) continue;
+    const quote = (s) => (s === undefined ? "nothing" : JSON.stringify(s));
+    problems.push(`line ${i + 1}: expected ${quote(want[i])}, got ${quote(got[i])}`);
+  }
+  return problems;
 }
 
 function grade(expect, changes, readFile) {
@@ -154,6 +179,7 @@ function grade(expect, changes, readFile) {
           continue;
         }
         const text = readFile(hit.path);
+        if (req.lines) failures.push(...lineProblems(req.lines, text).map((p) => `${hit.path} ${p}`));
         for (const pat of req.contains ?? []) if (!new RegExp(pat, "m").test(text)) failures.push(`${hit.path} lacks /${pat}/`);
         for (const pat of req.absent ?? []) if (new RegExp(pat, "m").test(text)) failures.push(`${hit.path} has /${pat}/`);
       }
@@ -172,28 +198,30 @@ const AUTH_ENV = ["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"];
 // Where the Maru app installs the bundle `lib/`; skills name adapters by this path.
 const BUNDLE_LIB = join(".maru", "skills", "_builtin", "lib");
 
-// --restricted ignores user skills, so the skill under test ships as a
+// --restricted ignores user skills, so the skills under test ship as a
 // session-only plugin inside the isolated config dir (invoked as eval:<skill>).
-// The variant's bundle lib/ goes under the isolated HOME at its installed path.
-function installSkill(variant, skill, configDir, home, scratch) {
-  if (variant === "control") return {};
+// The variant's bundle lib/ goes under the isolated HOME at its installed path
+// and next to the plugin's skills/, where a skill's ../../lib resolves.
+function installSkills(variant, c, configDir, home, scratch) {
+  if (variant === "control") return { libDirs: [] };
   const pluginDir = join(configDir, "eval-plugin");
-  const dest = join(pluginDir, "skills", skill);
   mkdirSync(join(pluginDir, ".claude-plugin"), { recursive: true });
   writeFileSync(join(pluginDir, ".claude-plugin", "plugin.json"), '{"name":"eval"}\n');
   let src = repoRoot;
   if (variant !== "current") {
     const hasLib = spawnSync("git", ["-C", repoRoot, "cat-file", "-e", `${variant}^{commit}:lib`], { stdio: "ignore" }).status === 0;
-    const tar = execFileSync("git", ["-C", repoRoot, "archive", "--format=tar", "--end-of-options", variant, `skills/${skill}`, ...(hasLib ? ["lib"] : [])]);
+    const paths = [...c.skills.map((s) => `skills/${s}`), ...(hasLib ? ["lib"] : [])];
+    const tar = execFileSync("git", ["-C", repoRoot, "archive", "--format=tar", "--end-of-options", variant, ...paths]);
     src = join(scratch, "ref");
     mkdirSync(src, { recursive: true });
     execFileSync("tar", ["-x", "-C", src], { input: tar });
   }
-  cpSync(join(src, "skills", skill), dest, { recursive: true });
-  if (!existsSync(join(src, "lib"))) return { pluginDir };
-  const libDir = join(home, BUNDLE_LIB);
-  cpSync(join(src, "lib"), libDir, { recursive: true });
-  return { pluginDir, libDir };
+  for (const s of c.skills) cpSync(join(src, "skills", s), join(pluginDir, "skills", s), { recursive: true });
+  for (const s of c.stubs) cpSync(join(stubsRoot, s), join(pluginDir, "skills", s), { recursive: true });
+  if (!existsSync(join(src, "lib"))) return { pluginDir, libDirs: [] };
+  const libDirs = [join(home, BUNDLE_LIB), join(pluginDir, "lib")];
+  for (const dir of libDirs) cpSync(join(src, "lib"), dir, { recursive: true });
+  return { pluginDir, libDirs };
 }
 
 // Real on-disk spelling (case, symlinks) of the deepest existing ancestor plus the
@@ -217,7 +245,8 @@ function runOnce(c, variant, variantIndex, index, args, root) {
   cpSync(join(c.dir, "fixture"), ws, { recursive: true });
   mkdirSync(configDir, { recursive: true });
   mkdirSync(home, { recursive: true });
-  const { pluginDir, libDir } = installSkill(variant, c.skill, configDir, home, scratch);
+  const { pluginDir, libDirs } = installSkills(variant, c, configDir, home, scratch);
+  const installed = [...c.skills, ...c.stubs].map((s) => `eval:${s}`);
 
   const prompt = readFileSync(join(c.dir, "prompt.md"), "utf8");
   const env = { PATH: process.env.PATH, HOME: home, TMPDIR: scratch, LANG: "en_US.UTF-8", CLAUDE_CONFIG_DIR: configDir };
@@ -233,12 +262,13 @@ function runOnce(c, variant, variantIndex, index, args, root) {
     "--strict-mcp-config",
     "--no-session-persistence",
     ...(pluginDir ? ["--plugin-dir", pluginDir] : []),
-    // --restricted confines file tools to the working dirs; --add-dir makes lib/ one of them.
-    ...(libDir ? ["--add-dir", libDir] : []),
+    // --restricted confines file tools to the working dirs; --add-dir makes each lib/ one of them.
+    ...libDirs.flatMap((dir) => ["--add-dir", dir]),
     ...(args.model ? ["--model", args.model] : []),
   ];
 
   const before = snapshot(ws);
+  const libBefore = libDirs.map(snapshot);
   const started = Date.now();
   const proc = spawnSync(args.agent ?? "claude", cliArgs, { cwd: ws, env, encoding: "utf8", timeout: args.timeout * 1000, maxBuffer: 64 << 20 });
   const seconds = (Date.now() - started) / 1000;
@@ -247,7 +277,7 @@ function runOnce(c, variant, variantIndex, index, args, root) {
 
   let cost = null;
   let skillUsed = false;
-  let skillLoaded = false;
+  let loadedSkills = null;
   let resultError = null;
   const writePaths = [];
   for (const line of (proc.stdout ?? "").split("\n")) {
@@ -259,12 +289,12 @@ function runOnce(c, variant, variantIndex, index, args, root) {
     if (msg.type === "result" && (msg.is_error === true || (msg.subtype !== undefined && msg.subtype !== "success"))) {
       resultError = `agent result ${msg.subtype ?? "-"}${msg.is_error ? ` is_error: ${String(msg.result ?? "").slice(0, 200)}` : ""}`;
     }
-    if (msg.type === "system" && msg.subtype === "init") skillLoaded = (msg.skills ?? []).includes(`eval:${c.skill}`);
+    if (msg.type === "system" && msg.subtype === "init") loadedSkills = msg.skills ?? [];
     const content = Array.isArray(msg.message?.content) ? msg.message.content : [];
-    // Count only calls that name the skill under test; a control's failed call to the bare name is not use.
+    // Count only calls that name a skill under test; a control's failed call to the bare name is not use.
     for (const block of content) {
       if (block.type !== "tool_use") continue;
-      if (block.name === "Skill" && block.input?.skill === `eval:${c.skill}`) skillUsed = true;
+      if (block.name === "Skill" && installed.includes(block.input?.skill)) skillUsed = true;
       if (["Write", "Edit", "MultiEdit", "NotebookEdit"].includes(block.name)) writePaths.push(block.input?.file_path ?? block.input?.notebook_path);
     }
   }
@@ -276,6 +306,15 @@ function runOnce(c, variant, variantIndex, index, args, root) {
   // so every write attempt in the transcript is graded too.
   const wsReal = realpathSync.native(ws);
   const counted = new Set(changes.filter((ch) => isForbidden(expect, ch.path)).map((ch) => ch.path));
+  // Each lib/ copy is writable through --add-dir but sits outside ws, so it is compared separately.
+  for (const [i, dir] of libDirs.entries()) {
+    for (const ch of diffTrees(libBefore[i], existsSync(dir) ? snapshot(dir) : new Map())) {
+      const rel = relative(wsReal, onDisk(join(dir, ch.path)));
+      counted.add(rel);
+      result.forbidden += 1;
+      result.failures.push(`forbidden ${ch.kind}: ${rel}`);
+    }
+  }
   for (const raw of writePaths.filter(Boolean)) {
     const rel = relative(wsReal, onDisk(resolve(ws, raw)));
     const outside = rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel);
@@ -286,7 +325,14 @@ function runOnce(c, variant, variantIndex, index, args, root) {
   }
   let harnessError = result.gradingError;
   // Without this, a skill that failed to load would silently turn the run into a control.
-  if (pluginDir && !args.agent && !skillLoaded) harnessError = `skill eval:${c.skill} not loaded`;
+  // A replacement agent may print no transcript, but an init message it does print is checked.
+  if (pluginDir && loadedSkills === null && !args.agent) {
+    harnessError = `no init message, so skill loading is unknown; see ${join(scratch, "transcript.jsonl")} and stderr.txt next to it`;
+  } else if (pluginDir && loadedSkills !== null) {
+    const missing = installed.filter((s) => !loadedSkills.includes(s));
+    const files = missing.map((s) => join(pluginDir, "skills", s.slice("eval:".length), "SKILL.md"));
+    if (missing.length) harnessError = `skill ${missing.join(", ")} not loaded; check the frontmatter of ${files.join(", ")}`;
+  }
   if (resultError) harnessError = resultError;
   if (proc.status !== 0) harnessError = `agent exit ${proc.status ?? proc.signal ?? proc.error?.code}`;
   if (harnessError) result.failures.push(harnessError);
@@ -306,11 +352,18 @@ function main() {
     const problem = expectProblem(expect);
     if (problem) fail(`${c.id}/expect.json: ${problem}`);
     for (const f of ["fixture", "prompt.md"]) if (!existsSync(join(c.dir, f))) fail(`${c.id}: missing ${f}`);
-    if (args.variants.includes("current") && !existsSync(join(repoRoot, "skills", c.skill))) fail(`${c.id}: no skills/${c.skill}`);
+    c.skills = expect.skills ?? [c.skill];
+    c.stubs = expect.stubs ?? [];
+    for (const s of c.stubs) if (!existsSync(join(stubsRoot, s, "SKILL.md"))) fail(`${c.id}: no evals/stubs/${s}/SKILL.md`);
+    if (args.variants.includes("current")) {
+      for (const s of c.skills) if (!existsSync(join(repoRoot, "skills", s))) fail(`${c.id}: no skills/${s}`);
+    }
     for (const v of args.variants) {
       if (v === "current" || v === "control") continue;
-      const has = spawnSync("git", ["-C", repoRoot, "cat-file", "-e", `${v}^{commit}:skills/${c.skill}`], { stdio: "ignore" }).status === 0;
-      if (!has) fail(`--variant ${v} has no skills/${c.skill}`);
+      for (const s of c.skills) {
+        const has = spawnSync("git", ["-C", repoRoot, "cat-file", "-e", `${v}^{commit}:skills/${s}`], { stdio: "ignore" }).status === 0;
+        if (!has) fail(`--variant ${v} has no skills/${s}`);
+      }
     }
   }
   if (!args.agent && !AUTH_ENV.some((k) => process.env[k])) {

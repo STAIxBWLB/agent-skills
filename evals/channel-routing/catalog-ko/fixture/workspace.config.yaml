@@ -1,0 +1,3 @@
+# Synthetic workspace for channel routing evals. No live accounts.
+workspace:
+  name: eval-fixture

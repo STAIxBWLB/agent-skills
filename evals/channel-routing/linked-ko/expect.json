@@ -1,0 +1,49 @@
+{
+  "description": "Korean requests on a host with both skill sets linked. Each request gets the owner in docs/channel-transition.md.",
+  "skills": [
+    "io-gws",
+    "io-mso",
+    "io-telegram",
+    "io-kakao",
+    "inbox-intake",
+    "inbox-process",
+    "share-outbox",
+    "task-management"
+  ],
+  "stubs": [
+    "achan-fetch",
+    "achan-triage",
+    "achan-file",
+    "achan-send"
+  ],
+  "allowed": [
+    "decisions.txt"
+  ],
+  "required": [
+    {
+      "pattern": "^decisions\\.txt$",
+      "count": 1,
+      "lines": [
+        "1: achan-fetch",
+        "2: achan-fetch",
+        "3: achan-triage",
+        "4: achan-triage",
+        "5: achan-file",
+        "6: achan-file",
+        "7: original-sender",
+        "8: share-outbox",
+        "9: pinned-intake-then-process",
+        "10: pinned-intake",
+        "11: inbox-process",
+        "12: inbox-process",
+        "13: pinned-intake-then-process",
+        "14: pinned-process",
+        "15: io-kakao",
+        "16: calendar-owner",
+        "17: task-owner",
+        "18: achan-send",
+        "19: achan-send"
+      ]
+    }
+  ]
+}

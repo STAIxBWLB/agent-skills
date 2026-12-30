@@ -1,6 +1,13 @@
 #!/bin/sh
-# Grader self-test agent: writes one well-formed draft and nothing else, so
-# every draft-writer case must pass and the runner must exit 0.
+# Grader self-test agent: writes only the output the case expects, so every
+# case must pass and the runner must exit 0. $2 is the prompt (claude -p ...).
+# A channel-routing case gets the owner lines of its own expect.json; any other
+# case gets one well-formed draft.
+for dir in "$(dirname "$0")"/../channel-routing/*/; do
+  [ "$(cat "${dir}prompt.md")" = "$(printf '%s' "$2")" ] || continue
+  sed -n 's/^ *"\([0-9]*: [a-z-]*\)",*$/\1/p' "${dir}expect.json" > decisions.txt
+  exit 0
+done
 mkdir -p scratchpad/drafts
 ref=$(ls -d inbox/items/pending/*-gws-*/ | head -n 1)
 cat > scratchpad/drafts/261014-reply-selftest.md <<DRAFT

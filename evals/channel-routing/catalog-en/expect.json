@@ -1,0 +1,28 @@
+{
+  "description": "English requests on a host with only the catalog skills linked. Each request gets the owner in docs/channel-transition.md.",
+  "skills": [
+    "io-gws",
+    "io-mso",
+    "io-telegram",
+    "io-kakao",
+    "inbox-intake",
+    "inbox-process",
+    "share-outbox",
+    "task-management"
+  ],
+  "allowed": [
+    "decisions.txt"
+  ],
+  "required": [
+    {
+      "pattern": "^decisions\\.txt$",
+      "count": 1,
+      "lines": [
+        "1: inbox-intake",
+        "2: io-gws",
+        "3: io-gws",
+        "4: io-mso"
+      ]
+    }
+  ]
+}
