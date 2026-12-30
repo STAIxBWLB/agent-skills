@@ -23,6 +23,8 @@ layout and schemas are defined in `references/relay-layout.md`.
 1. Find `workspace.config.yaml`.
 2. Read `io.providers.kakao` (including `relay_root`).
 3. Verify the requested capability and configured monitor or export path.
+   Before taking in relay media, read "Intake path" in
+   `references/relay-layout.md` for the settings it needs.
 4. For inbox imports, pass message batches and file references to
    `inbox-intake`.
 
