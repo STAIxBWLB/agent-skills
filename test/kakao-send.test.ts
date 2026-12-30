@@ -6,20 +6,21 @@ import { repoRoot } from "./helpers.ts";
 
 const script = join(repoRoot, "skills/io-kakao/scripts/kakao_send.py");
 
+// Relative roots keep the temporary path, which may itself contain " #", out of the YAML.
 for (const [value, folder] of [
-  ['"BASE/Project #1/relay"', "Project #1/relay"],
-  ["'BASE/Project #1/relay'", "Project #1/relay"],
-  ['"BASE/Project #1/relay" # the "old" one', "Project #1/relay"],
-  ['"BASE/relay" # note', "relay"],
-  ["BASE/relay # note", "relay"],
-  ["BASE/relay#1", "relay#1"],
-  ["BASE/relay", "relay"],
+  ['"Project #1/relay"', "Project #1/relay"],
+  ["'Project #1/relay'", "Project #1/relay"],
+  ['"Project #1/relay" # the "old" one', "Project #1/relay"],
+  ['"relay" # note', "relay"],
+  ["relay # note", "relay"],
+  ["relay#1", "relay#1"],
+  ["relay", "relay"],
 ]) {
   test(`relay_root: ${value} queues in ${folder}`, () => {
     const base = realpathSync(mkdtempSync(join(tmpdir(), "kakao-send-")));
     try {
       writeFileSync(join(base, "workspace.config.yaml"),
-        `io:\n  providers:\n    kakao:\n      relay_root: ${value.replace("BASE", base)}\n`);
+        `io:\n  providers:\n    kakao:\n      relay_root: ${value}\n`);
       const run = Bun.spawnSync(["python3", "-IB", script, "--work", base, "--chat", "room", "--text", "hi"], { cwd: base });
       expect(run.stderr.toString()).toBe("");
       expect(run.exitCode).toBe(0);

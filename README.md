@@ -96,7 +96,7 @@ pnpm install --frozen-lockfile
 bun run check
 ```
 
-The check runs TypeScript, `bun check --aot` on the CLI entry, unit tests, `make skills-verify` and a clean installation of the packed tarball. The smoke test runs the installed `askill` binary from a temporary project and verifies its JSON output.
+`python3` on `PATH` must be 3.10 or later; some tests run skill scripts with it. The check runs TypeScript, `bun check --aot` on the CLI entry, unit tests, `make skills-verify` and a clean installation of the packed tarball. The smoke test runs the installed `askill` binary from a temporary project and verifies its JSON output.
 
 `bun scripts/aot-measure.ts --check` builds the compiled executable in a temporary directory and compares it with the npm entry, call by call. The release workflow runs it before it packages an executable. Without `--check` it also reports timings.
 
