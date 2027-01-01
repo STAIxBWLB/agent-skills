@@ -73,25 +73,31 @@ in a terminal location does not, even if its manifest still says `pending`.
 4. For a selected replay handle, go to step 6 in its originating copy. For
    Kakao, first make these checks there. A handle is not a message ID:
    identify a relay message by the `message.id` in its `kakao-msg/v1` envelope.
-   - Replay and drop imports need separate copies. A recorded item came from a
-     drop if its own key holds the `message.id` of its stored envelope. If the
-     copy holds such an item, or a Kakao row whose item cannot be read, report
-     it and stop. An item without an envelope, such as an export, is no obstacle.
-     The receipt's `source` is `drop` for both.
+   - Find the envelope of every recorded item. An item with an empty
+     `source.message_id` and a primary that is not JSON, such as an export, has
+     none and is no obstacle. If any other envelope is missing, for example
+     after cleanup, read a copy whose SHA-256 matches the item's manifest.
+     Without one, name the item, ask the user for the filed copy and leave new
+     relay handles unstaged.
+   - Replay and drop imports need separate copies. An item came from a drop if
+     its own key holds the `message.id` of its envelope. If the copy holds such
+     an item, report it and stop. The receipt's `source` is `drop` for both.
    - Look up the handle's own key from step 6. If a row matches, go to step 5.
      If only a pending manifest matches, go to step 6, which restores the
      receipt. If only a terminal manifest matches, report the missing receipt
      and stop.
-   - For an `export-<digest>` handle, go to step 6. For a relay handle, read
-     `evidence[<handle>]` in `kakao.json` in the state directory, not at the
-     copy's root. If the entry is missing, run `achan io kakao collect --json`
-     in the copy and read it again. If it is still missing, leave this handle
-     unstaged and report that its message is no longer available. Otherwise
-     compare its `id` with the `message.id` of every recorded envelope. Without
-     a match, go to step 6. On a match, leave this handle unstaged and apply the
-     date check below to the pair. If the dates match, or the user confirms a
-     duplicate, report the message as already recorded. Go to step 6 only once
-     the user has confirmed that they are different messages.
+   - For an `export-<digest>` handle, go to step 6. For relay handles, run
+     `achan io kakao collect --json` once in the copy. If it fails, report its
+     `advice` and leave them unstaged. Leave a handle that `selections` does not
+     list unstaged too. Ask the user to check that the copy's `bus/` holds the
+     message and any attachment and that `window_days` in the root `kakao.json`
+     covers its date, then to select a listed handle.
+   - For a listed handle, read `evidence[<handle>].id` in the state directory's
+     `kakao.json` and compare it with the `message.id` of every recorded
+     envelope. Without a match, go to step 6. On a match, leave this handle
+     unstaged and apply the date check below to the pair. If the dates match, or
+     the user confirms a duplicate, report the message as already recorded. Go
+     to step 6 only once the user has confirmed that they are different messages.
    - A handle left unstaged does not hold back the other selected handles.
 
    For `achan drop import`, the dedupe key is `<provider>:<provider-id>`
@@ -101,9 +107,9 @@ in a terminal location does not, even if its manifest still says `pending`.
    `sent_at` date with that of the recorded item's envelope. Unless the two
    envelopes are identical, a date can be compared only if its envelope has
    `sent_at_estimated: false`; older relays left the field out. If the dates
-   differ or cannot be compared, leave the input in place, report the pair for
-   user review and stop. Once the user has confirmed that this pair is a
-   duplicate, continue below for a drop.
+   differ or cannot be compared, leave that input in place and report the pair
+   for user review. Once the user has confirmed that this pair is a duplicate,
+   continue below for a drop.
    If any row matches the key or item ID, go to step 5 first. If only a
    terminal manifest matches, report the missing receipt and stop.
    For a linked primary with no matching receipt, including a reselected
@@ -150,8 +156,8 @@ in a terminal location does not, even if its manifest still says `pending`.
    only this field. Staging also omits the item ID and path.
    For a Kakao envelope with any outcome but `imported`, first repeat the
    step 4 comparison for a match it has not covered, since another intake can
-   record one after the lookup. Do not pass an item held for review to
-   `inbox-process`.
+   record one after the lookup. Leave out the item just staged. Do not pass an
+   item held for review to `inbox-process`.
    - `duplicate` or `replayed` created nothing. Check existing receipts as
      in step 5. If `replayed` mail has no match for `<provider>:<identity>`,
      report that the message may already be recorded under another mail key.
