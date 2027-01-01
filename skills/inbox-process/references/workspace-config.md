@@ -16,6 +16,7 @@ inbox:
     done: items/done
     failed: items/failed
     duplicate: items/duplicate
+    rejected: items/rejected
     state: _state
     receipts: _state/index.jsonl
   naming:

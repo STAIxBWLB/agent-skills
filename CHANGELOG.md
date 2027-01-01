@@ -12,6 +12,7 @@ All notable changes to Agent Skills and the historical skill bundle are document
 
 - `io-kakao` now stops without queuing a message when `relay_root` contains only a comment. Comments after `io`, `providers` or `kakao` no longer hide the configured relay path (#239).
 - `inbox-intake` also looks up the provider ID without its prefix, as older receipts and items hold it, and searches completed and rejected items too, so a repeated Kakao message is not staged twice. It asks the user to review a match whose provider is missing or different. `io-kakao` now points to the relay file-name check before any copy, not only before media (#259).
+- `inbox-intake` counts the files of items that Maru rejected as already linked, so a rejected bundle's attachment is not staged on its own, and no longer takes such an item for a pending one. It and `io-kakao` ask the user to review two differing Kakao envelopes with one `message.id` when either date is estimated. Kakao replay stops in a copy that already holds messages imported from a drop (#262).
 
 ## [0.5.0] - 2027-01-01
 
