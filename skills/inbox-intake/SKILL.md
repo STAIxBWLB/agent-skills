@@ -135,12 +135,18 @@ in a terminal location does not, even if its manifest still says `pending`.
      - `unmatched`: `achan` could not confirm that a recorded file belongs to
        its message. This counts the `over_budget` and `oversized` files again.
        If it is higher than those two together, ask the user to compare the
-       row's `message_id` and `name` with the envelope, and its `name`,
-       `size_bytes` and `sha256` with the local file. A row without `sha256`
-       needs an entry in `intake/verified.json`, a JSON object that maps the
-       handle to the file's SHA-256 in lowercase hex. Only the user adds it,
-       from a source they trust. Do not compute it from the local file or write
-       it: that would only confirm the file against itself.
+       row's `room_slug` with the message's folder under `bus/messages/`, its
+       `message_id` and `name` with the envelope, and its `name`, `size_bytes`
+       and `sha256` with the local file. `intake/verified.json` is a JSON object
+       that maps a handle to the file's SHA-256 in lowercase hex. A row without
+       `sha256` needs an entry there, and an entry must equal the row's `sha256`
+       if both exist. Only the user adds or corrects either value, from a source
+       they trust. Do not compute one from the local file or write it: that
+       would only confirm the file against itself.
+       If all of these agree, check the `name` itself: `achan` does not accept
+       one that starts or ends with a dot or a space, contains a colon or a
+       control character, or is `verified.json`. Report that replay cannot stage
+       that file, and do not rename it.
    - For a listed new relay handle, compare `evidence[<handle>].id` with the
      `message.id` of every recorded envelope. Without a match, go to step 6. On
      a match, leave this handle unstaged and apply the date check below to the
