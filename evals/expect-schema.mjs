@@ -12,7 +12,7 @@ export function expectProblem(expect, skill) {
   const compiles = (s) => { try { new RegExp(s); return true; } catch { return false; } };
   if (!isObj(expect)) return "must be an object";
   const key = extra(expect, ["description", "skills", "stubs", "allowed", "forbidden", "required"]);
-  if (key) return `unknown key ${key}`;
+  if (key !== undefined) return `unknown key ${JSON.stringify(key)}`;
   // Names become paths and git archive arguments, so anything but a plain skill name is refused.
   const plain = (s) => typeof s === "string" && /^[a-z0-9][a-z0-9-]*$/.test(s);
   if (expect.skills === undefined && !plain(skill)) return `without skills, the <skill> directory ${skill} must be a skill name (a-z, 0-9, hyphen)`;
@@ -29,7 +29,7 @@ export function expectProblem(expect, skill) {
   for (const [i, req] of expect.required.entries()) {
     if (!isObj(req)) return `required[${i}] must be an object`;
     const reqKey = extra(req, ["pattern", "count", "lines", "contains", "absent"]);
-    if (reqKey) return `required[${i}]: unknown key ${reqKey}`;
+    if (reqKey !== undefined) return `required[${i}]: unknown key ${JSON.stringify(reqKey)}`;
     if (typeof req.pattern !== "string" || !compiles(req.pattern)) return `required[${i}].pattern must be a valid regex string`;
     if (req.count !== undefined && !(Number.isInteger(req.count) && req.count >= 0)) return `required[${i}].count must be a non-negative integer`;
     if (req.lines !== undefined && !(strArr(req.lines) && req.lines.length > 0)) return `required[${i}].lines must be a non-empty array of strings`;
