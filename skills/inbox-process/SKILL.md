@@ -48,9 +48,12 @@ Review and task extraction keep their own contracts.
      same guidance as trailing `<channel> [context...]`; treat its text
      identically. When an item's manifest already has
      `metadata.processing_context`, honor it as guidance on (re)processing.
-2. In interactive channel intake or a pinned desktop review, stage selected
-   drop files through `inbox-intake` before reviewing their pending manifests.
-   Pass the review flag through to intake and copy new drops in review mode.
+2. Route a request to review a desktop drop again to the pinned intake
+   step only. Wait for its receipt lookup before processing a matching
+   pending item.
+   In interactive channel intake or a pinned desktop review, stage selected
+   new drops through `inbox-intake` before reviewing their pending manifests.
+   Pass the review flag through to intake for copy-only staging in review mode.
    For a channel header without a selection, stage its configured drops.
    Never expand a selection of pending items to include drops. Skip staging
    for proposal-only and extraction requests. In Proposal-Only Mode, follow
@@ -100,19 +103,33 @@ Review and task extraction keep their own contracts.
    existing `NN-`/`N-` subfolder → `_incoming/` fallback; never the bare project
    root). Write the decision to `inbox.naming.route_file` in the shape defined in
    *Route File* below; the machine-readable block is what the applying tool reads.
-8. Ask for confirmation before moving originals or summaries outside the inbox.
-   In Maru review mode (see *Maru Run Contract*), do not move anything
-   yourself — defer the move to Maru's confirmation step.
-   When filing a raw original OUT of the exempt inbox zone into a non-exempt
-   project folder, rename it to an English slug per `ssot.naming_and_placement` §A4
-   (`YYMMDD-type-description[-vX].ext`) and preserve the Korean original in the
-   item manifest `source.original_name`. §A4's scope is tracked text only —
-   `.md`, `.txt`, `.svg` with a non-ASCII name. Binaries (`.pdf`, `.hwp`,
-   `.hwpx`, `.xlsx`, `.pptx`, `.docx`) keep their original filename.
-9. Move processed items to `done/`, `failed/`, or `duplicate/`. Before appending
-   a receipt to `_state/index.jsonl`, read
-   `../inbox-intake/references/receipt-schema.md`. In Maru review mode, skip this step;
-   Maru performs the move and writes the receipt after the user confirms.
+8. In Maru review, leave Apply to Maru after confirmation. Proposal-Only
+   Mode stops at the proposal. Neither mode runs steps 9 or 10.
+   For interactive filing, propose renames in `filed_as` per
+   `ssot.naming_and_placement` §A4. Use an English slug
+   (`YYMMDD-type-description[-vX].ext`) for non-ASCII names of tracked
+   `.md`, `.txt` and `.svg` files. Preserve `source.original_name` and
+   keep binary filenames unchanged.
+9. Use only the designated writer for each item transition and its receipt.
+   It must take the exclusive `achan.lock` in the configured state directory
+   before reading the item and ledger for the write and hold it through
+   publication. If the tool is missing, cannot lock or refuses,
+   stop and report the unfinished step. Never move an item folder or edit
+   the receipt ledger by hand.
+   - For filing, run `achan item plan <id> --json` from the workspace root.
+     Show the person the source, destination, renames, conflicts and
+     fingerprint. Stop on unresolved conflicts or an incomplete plan.
+     Only after they approve that exact preview, run
+     `achan item apply <id> --fingerprint <hex> --json` with its fingerprint.
+     The command publishes the copies, moves the item to `done/` and records
+     the route receipt. Live filing requires the owner to have enabled
+     `inbox.filing: live`. Never enable it to complete a request.
+     On drift, preview again and obtain fresh approval. If interrupted,
+     preserve published copies and report the unfinished step.
+   - For a separately authorized close, reject or duplicate decision, use the
+     workspace's locked command for that action and its receipt. If no
+     such command exists, leave the transition pending and name it in the
+     report. A failed filing does not authorize a move to `failed/`.
 10. Preview redundant copies separately. Only with separate user confirmation
     move the approved copies to the OS trash. A
     terminal original is a file in the original dirs of an item in `done/`,
@@ -261,11 +278,11 @@ Hooks are optional and config-driven:
   item's kind, then map kind → subfolder (`<project>/.maru/bu-config.yaml`
   `tree_map` → existing `NN-`/`N-` subfolder → default kind→category). Never drop
   files at the bare project root.
-- If project confidence is weak (top score < 3) or the kind is ambiguous, route
-  to the project's `_incoming/` (create if missing) or leave pending and ask.
-- You MAY create one **standard** subfolder when the kind clearly maps and it
-  extends the project's structure; do NOT invent ad-hoc one-off folders, and
-  defer whole new business-unit trees to `business-unit-lifecycle`.
+- If project confidence is weak (top score < 3) or the kind is ambiguous,
+  propose the project's `_incoming/` or leave pending and ask.
+- You may propose one **standard** subfolder when the kind clearly maps and
+  it extends the project's structure. Leave creation to the approved filing
+  tool. Defer whole new business-unit trees to `business-unit-lifecycle`.
 - Do not overwrite existing destination files.
 - `ideation` items are exempt from project routing. They exit to the scratchpad
   (memos collection for the raw original, ideation collection's `seeds/` for the

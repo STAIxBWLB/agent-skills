@@ -1,7 +1,8 @@
 # Inbox Receipt Schema
 
-Append each receipt as one JSON object on its own line in `_state/index.jsonl`.
-Use `schema: "inbox-receipt/v1"` and include these keys on every receipt:
+The configured receipt ledger (default `_state/index.jsonl`) contains one
+JSON object per line. Each receipt has `schema: "inbox-receipt/v1"` and
+these required keys:
 
 - `schema`, `run_id`, `ts`, `event`, `item_id`, `channel`, `provider`, `kind`,
   `status`, `dedupe_key`, `source`, `dest`
@@ -10,9 +11,9 @@ Use `schema: "inbox-receipt/v1"` and include these keys on every receipt:
 values are `intake`, `process`, `route`, `reject`, `close`, `duplicate`, and
 `correction`.
 
-For a correction, set `event` to `correction`, use `kind` to describe the
-correction (for example, `reroute`), and include `supersedes` identifying the
-previous receipt's `run_id` or `item_id`, plus a `note` explaining the change.
+A correction has `event: correction`, a `kind` describing the correction
+(for example, `reroute`), `supersedes` identifying the previous receipt's
+`run_id` or `item_id`, and a `note` explaining the change.
 
 ## Check existing receipts
 
