@@ -143,6 +143,10 @@ in a terminal location does not, even if its manifest still says `pending`.
        if both exist. Only the user adds or corrects either value, from a source
        they trust. Do not compute one from the local file or write it: that
        would only confirm the file against itself.
+       If all of these agree, check the `name` itself: `achan` does not accept
+       one that starts or ends with a dot or a space, contains a colon or a
+       control character, or is `verified.json`. Report that replay cannot stage
+       that file, and do not rename it.
    - For a listed new relay handle, compare `evidence[<handle>].id` with the
      `message.id` of every recorded envelope. Without a match, go to step 6. On
      a match, leave this handle unstaged and apply the date check below to the
