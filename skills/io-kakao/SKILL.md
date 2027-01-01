@@ -72,7 +72,8 @@ python3 scripts/kakao_send.py --work <workRoot> \
   that has no `message.id`, such as an export or a downloaded file.
 - Archives from older relays can hold one `message.id` under two `sent_at` dates.
   Have the user review such a pair before you treat the later envelope as a
-  duplicate.
+  duplicate. Do the same when the envelopes differ and either lacks
+  `sent_at_estimated: false`, even if the dates are equal.
 
 ## References
 

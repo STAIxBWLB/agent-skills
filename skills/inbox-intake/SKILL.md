@@ -47,12 +47,15 @@ and stop. Only `achan` writes new intake receipts.
 Look up a native ID in the ledger and in the manifests of every pending and
 terminal location above, as both `<provider>:<id>` and the bare `<id>` that
 older records hold. Join a matching manifest to its rows by item ID, since older
-rows can lack the key. A bare key matches only a record with the same provider. If that record names no
-provider, or another provider on the same channel, leave the drop in place,
-report the pair for user review and stop. `achan` does not match a bare ID that
-contains `:`, such as the `sha256:` ID of a Kakao relay message. If only that
-form matches and no receipt exists, report it and stop, without an import, stage
-or recovery.
+rows can lack the key. A bare key matches only a record with the same provider.
+If that record names no provider, or another provider on the same channel,
+leave the drop in place, report the pair for user review and stop. `achan` does
+not match a bare ID that contains `:`, such as the `sha256:` ID of a Kakao relay
+message. If only that form matches and no receipt exists, report it and stop,
+without an import, stage or recovery.
+
+Only an item under the configured pending path counts as pending below. An item
+in a terminal location does not, even if its manifest still says `pending`.
 
 1. Identify the root source channel from the user request, file path, or
    connector result. If the channel is absent from config, stop and show the
@@ -68,11 +71,18 @@ or recovery.
 3. For a provider subfolder such as `drop/mso/mail/`, keep the root channel
    and identify the subfolder as `metadata.source_kind`.
 4. For a selected replay handle, go to step 6 in its originating copy.
+   Kakao replay and drop imports need separate copies, because a handle never
+   matches a `message.id`. An earlier replay in that copy is fine: its manifest
+   holds the handle as `source.message_id`, and its recorded envelope holds a
+   different `message.id`. If the copy's ledger or manifests hold any other
+   Kakao message, report it and stop. The receipt's `source` is `drop` for both.
    For `achan drop import`, the dedupe key is `<provider>:<provider-id>`
    with a native ID, otherwise `sha256:<digest>` of the primary file.
    Check the manifests and the ledger read-only.
    For a Kakao envelope that matches a row or manifest, first compare its
-   `sent_at` date with that of the recorded item's envelope. If the dates
+   `sent_at` date with that of the recorded item's envelope. Unless the two
+   envelopes are identical, a date can be compared only if its envelope has
+   `sent_at_estimated: false`; older relays left the field out. If the dates
    differ or cannot be compared, leave the drop in place, report the pair for
    user review and stop. Once the user has confirmed that this pair is a
    duplicate, continue below.

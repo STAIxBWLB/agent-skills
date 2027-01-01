@@ -33,7 +33,7 @@ metadata:
 |---|---|
 | `schema` | Must be `inbox-item/v1`. |
 | `id` | Stable local ID, usually `YYMMDD-channel-slug`. |
-| `status` | `pending`, `done`, `failed`, or `duplicate`. |
+| `status` | `pending`, `done`, `failed`, `duplicate`, or `rejected`. Maru leaves `pending` in the manifest of an item it rejects, so its location decides whether it is still pending. |
 | `channel` | Configured `inbox.channels` key. |
 | `provider` | `local`, `mso`, `gws`, `telegram`, or another configured provider slug. |
 | `kind` | `file`, `message`, `attachment`, `document`, `transcript`, `data`, or `bundle`. |
@@ -100,8 +100,10 @@ recursively and counting files only, that meets all of these:
   JSON contains a provider message ID.
 - It is not OS noise or a placeholder (`.DS_Store`, `.gitkeep`), and it does
   not match the channel's `drop_ignore` globs.
-- Its SHA-256 matches no `files[].sha256` in any item manifest under
-  `inbox.paths.items`, in any state.
+- Its SHA-256 matches no `files[].sha256` in any item manifest, in any state.
+  Search `inbox.paths.items`, each configured pending and terminal path, and
+  the `rejected/` folder beside the inbox root, where Maru files rejected items
+  directly or in a folder per channel.
 
 When file hashes cannot be computed in this run, report the residual check as
 unavailable, name the missing capability, and do not estimate a count. State
