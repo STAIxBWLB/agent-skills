@@ -126,6 +126,11 @@ files into `inbox/drop/kakao/files/` (matching the channel `source_kinds`
 mapping); from there the normal `inbox-intake` → `inbox-process kakao`
 pipeline runs (classification and routing stay confirmation-gated).
 
+The copy keeps only the file name. Two new envelopes from different day folders
+that share a name, possible in archives from older relays, leave only the later
+one in the drop. Before the first "Process now" on such an archive, look for
+names that repeat across `messages/` day folders and have the user review them.
+
 The media step reads only files directly under `media/_incoming/`. It needs two
 relay settings:
 
