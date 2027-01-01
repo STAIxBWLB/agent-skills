@@ -49,8 +49,9 @@ apply). Reads outside the fixture are refused except for the variant's bundle
 `lib/`. It is copied to `$HOME/.maru/skills/_builtin/lib/` (the installed path
 skills name) and next to the plugin's `skills/` (where a skill's `../../lib`
 resolves). Both are passed with `--add-dir`, and both copies are compared before
-and after the run: a change or a write attempt there counts as forbidden. The
-control gets no `lib/`.
+and after the run: a change or a write attempt there counts as forbidden, and a
+`lib/` replaced by a file or a symlink counts as one change. The control gets no
+`lib/`.
 
 ## Cases
 
@@ -66,12 +67,13 @@ control gets no `lib/`.
   matches new files by `pattern` (regex), checks `count`, and applies `contains`
   and `absent` regexes (multiline) to each match. `lines` instead fixes the whole
   file: those lines in that order, with CRLF read as LF and one optional final
-  newline. A match that is a symlink or other special entry fails without being
+  newline, and needs a `count` of at least 1. A match that is a symlink or other special entry fails without being
   read. Unknown keys are rejected.
 
 A case installs the skill named by its `<skill>` directory. `skills` replaces
 that with a list of catalog skills. `stubs` adds stand-ins from
-`evals/stubs/<name>/SKILL.md` for skills that ship in another package.
+`evals/stubs/<name>/SKILL.md` for skills that ship in another package. A name
+appears once across the installed skills, the default one included, and the stubs.
 
 ### Channel routing
 
@@ -93,8 +95,8 @@ differs from that table, so edit the table and the cases together.
 ## Results
 
 stdout is a table per case and variant: first-try pass, passes out of N,
-forbidden actions summed over runs, runs that invoked a skill of the case, mean
-duration, and total cost from the CLI result. Per-run failures print to stderr.
+forbidden actions summed over runs, runs that invoked a skill of the case (none
+for the control, where no skill is installed), mean duration, and total cost from the CLI result. Per-run failures print to stderr.
 Each run keeps `ws/`, `transcript.jsonl`, `stderr.txt`, and `grade.json` under
 the printed artifacts dir.
 

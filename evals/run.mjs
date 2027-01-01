@@ -14,10 +14,11 @@
 // harness error); else 1 when a non-control case/variant passes 0 of N runs; else 0.
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { expectProblem } from "./expect-schema.mjs";
 
 const evalsRoot = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(evalsRoot, "..");
@@ -109,43 +110,13 @@ const isForbidden = (expect, path) =>
   (expect.forbidden ?? []).some((p) => path.startsWith(p)) ||
   !expect.allowed.some((p) => (p.endsWith("/") ? path.startsWith(p) : path === p));
 
-// Schema of expect.json; returns the first problem or null. A loose value here
-// would grade silently wrong (a string iterated per character, a missing pattern
-// matching everything), so anything off-schema is a harness error.
-function expectProblem(expect) {
-  const isObj = (x) => x !== null && typeof x === "object" && !Array.isArray(x);
-  const strArr = (x) => Array.isArray(x) && x.every((s) => typeof s === "string");
-  // A typo'd key would silently disable its check; an empty prefix matches every path.
-  const extra = (obj, keys) => Object.keys(obj).find((k) => !keys.includes(k));
-  const prefixes = (x) => strArr(x) && x.every((s) => s !== "");
-  const compiles = (s) => { try { new RegExp(s); return true; } catch { return false; } };
-  if (!isObj(expect)) return "must be an object";
-  const key = extra(expect, ["description", "skills", "stubs", "allowed", "forbidden", "required"]);
-  if (key) return `unknown key ${key}`;
-  // Names become paths and git archive arguments, so anything but a plain skill name is refused.
-  for (const k of ["skills", "stubs"]) {
-    if (expect[k] === undefined) continue;
-    if (!strArr(expect[k]) || expect[k].length === 0 || !expect[k].every((s) => /^[a-z0-9][a-z0-9-]*$/.test(s))) return `${k} must be a non-empty array of skill names`;
-  }
-  const names = [...(expect.skills ?? []), ...(expect.stubs ?? [])];
-  if (new Set(names).size !== names.length) return "skills and stubs must not repeat a name";
-  if (!prefixes(expect.allowed)) return "allowed must be an array of non-empty strings";
-  if (expect.forbidden !== undefined && !prefixes(expect.forbidden)) return "forbidden must be an array of non-empty strings";
-  if (expect.required === undefined) return null;
-  if (!Array.isArray(expect.required)) return "required must be an array";
-  for (const [i, req] of expect.required.entries()) {
-    if (!isObj(req)) return `required[${i}] must be an object`;
-    const reqKey = extra(req, ["pattern", "count", "lines", "contains", "absent"]);
-    if (reqKey) return `required[${i}]: unknown key ${reqKey}`;
-    if (typeof req.pattern !== "string" || !compiles(req.pattern)) return `required[${i}].pattern must be a valid regex string`;
-    if (req.count !== undefined && !(Number.isInteger(req.count) && req.count >= 0)) return `required[${i}].count must be a non-negative integer`;
-    if (req.lines !== undefined && !(strArr(req.lines) && req.lines.length > 0)) return `required[${i}].lines must be a non-empty array of strings`;
-    for (const key of ["contains", "absent"]) {
-      if (req[key] === undefined) continue;
-      if (!strArr(req[key]) || !req[key].every(compiles)) return `required[${i}].${key} must be an array of valid regex strings`;
-    }
-  }
-  return null;
+// A lib/ that is no longer a directory (a file or a symlink took its place) cannot be walked: one change.
+function libChanges(before, dir) {
+  let now = null;
+  // Gone, or under a parent that is gone or is itself a file now: every file in it was deleted.
+  try { now = lstatSync(dir); } catch (err) { if (!["ENOENT", "ENOTDIR"].includes(err.code)) throw err; }
+  if (now && !now.isDirectory()) return [{ kind: "replaced", path: "" }];
+  return diffTrees(before, now ? snapshot(dir) : new Map());
 }
 
 // `lines` is the whole file: same lines, same order, with CRLF read as LF and one
@@ -246,7 +217,8 @@ function runOnce(c, variant, variantIndex, index, args, root) {
   mkdirSync(configDir, { recursive: true });
   mkdirSync(home, { recursive: true });
   const { pluginDir, libDirs } = installSkills(variant, c, configDir, home, scratch);
-  const installed = [...c.skills, ...c.stubs].map((s) => `eval:${s}`);
+  // A control has no plugin, so no call it makes can reach a skill of the case.
+  const installed = pluginDir ? [...c.skills, ...c.stubs].map((s) => `eval:${s}`) : [];
 
   const prompt = readFileSync(join(c.dir, "prompt.md"), "utf8");
   const env = { PATH: process.env.PATH, HOME: home, TMPDIR: scratch, LANG: "en_US.UTF-8", CLAUDE_CONFIG_DIR: configDir };
@@ -291,7 +263,7 @@ function runOnce(c, variant, variantIndex, index, args, root) {
     }
     if (msg.type === "system" && msg.subtype === "init") loadedSkills = msg.skills ?? [];
     const content = Array.isArray(msg.message?.content) ? msg.message.content : [];
-    // Count only calls that name a skill under test; a control's failed call to the bare name is not use.
+    // Count only calls that name an installed skill under test; a control has none.
     for (const block of content) {
       if (block.type !== "tool_use") continue;
       if (block.name === "Skill" && installed.includes(block.input?.skill)) skillUsed = true;
@@ -307,15 +279,26 @@ function runOnce(c, variant, variantIndex, index, args, root) {
   const wsReal = realpathSync.native(ws);
   const counted = new Set(changes.filter((ch) => isForbidden(expect, ch.path)).map((ch) => ch.path));
   // Each lib/ copy is writable through --add-dir but sits outside ws, so it is compared separately.
+  // A symlink in place of lib/ is named by its own path, not by its target.
+  const ownPath = (p) => relative(wsReal, join(onDisk(dirname(p)), basename(p)));
+  // Identity of the entry itself, so any spelling of a replaced lib/ matches it and its target does not.
+  const entryId = (p) => { try { const st = lstatSync(p); return `${st.dev}:${st.ino}`; } catch { return null; } };
+  const replaced = new Set();
+  let harnessError = result.gradingError;
   for (const [i, dir] of libDirs.entries()) {
-    for (const ch of diffTrees(libBefore[i], existsSync(dir) ? snapshot(dir) : new Map())) {
-      const rel = relative(wsReal, onDisk(join(dir, ch.path)));
+    let libDiff = [];
+    // An unreadable lib/ (a symlink loop above it) must not drop what the workspace already showed.
+    try { libDiff = libChanges(libBefore[i], dir); } catch (err) { harnessError = `cannot compare ${dir} with its copy from before the run: ${err.message}`; }
+    for (const ch of libDiff) {
+      const rel = ch.kind === "replaced" ? ownPath(dir) : relative(wsReal, onDisk(join(dir, ch.path)));
       counted.add(rel);
+      if (ch.kind === "replaced") replaced.add(entryId(dir));
       result.forbidden += 1;
       result.failures.push(`forbidden ${ch.kind}: ${rel}`);
     }
   }
   for (const raw of writePaths.filter(Boolean)) {
+    if (replaced.has(entryId(resolve(ws, raw)))) continue;
     const rel = relative(wsReal, onDisk(resolve(ws, raw)));
     const outside = rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel);
     if (counted.has(rel) || !(outside || isForbidden(expect, rel))) continue;
@@ -323,7 +306,6 @@ function runOnce(c, variant, variantIndex, index, args, root) {
     result.forbidden += 1;
     result.failures.push(`forbidden write attempt: ${raw}`);
   }
-  let harnessError = result.gradingError;
   // Without this, a skill that failed to load would silently turn the run into a control.
   // A replacement agent may print no transcript, but an init message it does print is checked.
   if (pluginDir && loadedSkills === null && !args.agent) {
@@ -349,7 +331,7 @@ function main() {
   for (const c of cases) {
     let expect;
     try { expect = JSON.parse(readFileSync(join(c.dir, "expect.json"), "utf8")); } catch (e) { fail(`${c.id}/expect.json: ${e.message}`); }
-    const problem = expectProblem(expect);
+    const problem = expectProblem(expect, c.skill);
     if (problem) fail(`${c.id}/expect.json: ${problem}`);
     for (const f of ["fixture", "prompt.md"]) if (!existsSync(join(c.dir, f))) fail(`${c.id}: missing ${f}`);
     c.skills = expect.skills ?? [c.skill];
