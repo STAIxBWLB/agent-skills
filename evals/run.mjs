@@ -14,7 +14,7 @@
 // harness error); else 1 when a non-control case/variant passes 0 of N runs; else 0.
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -109,10 +109,19 @@ const isForbidden = (expect, path) =>
   (expect.forbidden ?? []).some((p) => path.startsWith(p)) ||
   !expect.allowed.some((p) => (p.endsWith("/") ? path.startsWith(p) : path === p));
 
+// A lib/ that is no longer a directory (a file or a symlink took its place) cannot be walked: one change.
+function libChanges(before, dir) {
+  let now = null;
+  // Gone, or under a parent that is gone or is itself a file now: every file in it was deleted.
+  try { now = lstatSync(dir); } catch (err) { if (!["ENOENT", "ENOTDIR"].includes(err.code)) throw err; }
+  if (now && !now.isDirectory()) return [{ kind: "replaced", path: "" }];
+  return diffTrees(before, now ? snapshot(dir) : new Map());
+}
+
 // Schema of expect.json; returns the first problem or null. A loose value here
 // would grade silently wrong (a string iterated per character, a missing pattern
 // matching everything), so anything off-schema is a harness error.
-function expectProblem(expect) {
+export function expectProblem(expect, skill) {
   const isObj = (x) => x !== null && typeof x === "object" && !Array.isArray(x);
   const strArr = (x) => Array.isArray(x) && x.every((s) => typeof s === "string");
   // A typo'd key would silently disable its check; an empty prefix matches every path.
@@ -127,7 +136,7 @@ function expectProblem(expect) {
     if (expect[k] === undefined) continue;
     if (!strArr(expect[k]) || expect[k].length === 0 || !expect[k].every((s) => /^[a-z0-9][a-z0-9-]*$/.test(s))) return `${k} must be a non-empty array of skill names`;
   }
-  const names = [...(expect.skills ?? []), ...(expect.stubs ?? [])];
+  const names = [...(expect.skills ?? [skill]), ...(expect.stubs ?? [])];
   if (new Set(names).size !== names.length) return "skills and stubs must not repeat a name";
   if (!prefixes(expect.allowed)) return "allowed must be an array of non-empty strings";
   if (expect.forbidden !== undefined && !prefixes(expect.forbidden)) return "forbidden must be an array of non-empty strings";
@@ -140,6 +149,8 @@ function expectProblem(expect) {
     if (typeof req.pattern !== "string" || !compiles(req.pattern)) return `required[${i}].pattern must be a valid regex string`;
     if (req.count !== undefined && !(Number.isInteger(req.count) && req.count >= 0)) return `required[${i}].count must be a non-negative integer`;
     if (req.lines !== undefined && !(strArr(req.lines) && req.lines.length > 0)) return `required[${i}].lines must be a non-empty array of strings`;
+    // Without a count, a run that writes no matching file would pass.
+    if (req.lines !== undefined && !(req.count >= 1)) return `required[${i}].lines needs a count of at least 1`;
     for (const key of ["contains", "absent"]) {
       if (req[key] === undefined) continue;
       if (!strArr(req[key]) || !req[key].every(compiles)) return `required[${i}].${key} must be an array of valid regex strings`;
@@ -246,7 +257,8 @@ function runOnce(c, variant, variantIndex, index, args, root) {
   mkdirSync(configDir, { recursive: true });
   mkdirSync(home, { recursive: true });
   const { pluginDir, libDirs } = installSkills(variant, c, configDir, home, scratch);
-  const installed = [...c.skills, ...c.stubs].map((s) => `eval:${s}`);
+  // A control has no plugin, so no call it makes can reach a skill of the case.
+  const installed = pluginDir ? [...c.skills, ...c.stubs].map((s) => `eval:${s}`) : [];
 
   const prompt = readFileSync(join(c.dir, "prompt.md"), "utf8");
   const env = { PATH: process.env.PATH, HOME: home, TMPDIR: scratch, LANG: "en_US.UTF-8", CLAUDE_CONFIG_DIR: configDir };
@@ -291,7 +303,7 @@ function runOnce(c, variant, variantIndex, index, args, root) {
     }
     if (msg.type === "system" && msg.subtype === "init") loadedSkills = msg.skills ?? [];
     const content = Array.isArray(msg.message?.content) ? msg.message.content : [];
-    // Count only calls that name a skill under test; a control's failed call to the bare name is not use.
+    // Count only calls that name an installed skill under test; a control has none.
     for (const block of content) {
       if (block.type !== "tool_use") continue;
       if (block.name === "Skill" && installed.includes(block.input?.skill)) skillUsed = true;
@@ -308,8 +320,9 @@ function runOnce(c, variant, variantIndex, index, args, root) {
   const counted = new Set(changes.filter((ch) => isForbidden(expect, ch.path)).map((ch) => ch.path));
   // Each lib/ copy is writable through --add-dir but sits outside ws, so it is compared separately.
   for (const [i, dir] of libDirs.entries()) {
-    for (const ch of diffTrees(libBefore[i], existsSync(dir) ? snapshot(dir) : new Map())) {
-      const rel = relative(wsReal, onDisk(join(dir, ch.path)));
+    for (const ch of libChanges(libBefore[i], dir)) {
+      // A symlink in place of lib/ is named by its own path, not by its target.
+      const rel = relative(wsReal, ch.kind === "replaced" ? join(onDisk(dirname(dir)), basename(dir)) : onDisk(join(dir, ch.path)));
       counted.add(rel);
       result.forbidden += 1;
       result.failures.push(`forbidden ${ch.kind}: ${rel}`);
@@ -349,7 +362,7 @@ function main() {
   for (const c of cases) {
     let expect;
     try { expect = JSON.parse(readFileSync(join(c.dir, "expect.json"), "utf8")); } catch (e) { fail(`${c.id}/expect.json: ${e.message}`); }
-    const problem = expectProblem(expect);
+    const problem = expectProblem(expect, c.skill);
     if (problem) fail(`${c.id}/expect.json: ${problem}`);
     for (const f of ["fixture", "prompt.md"]) if (!existsSync(join(c.dir, f))) fail(`${c.id}: missing ${f}`);
     c.skills = expect.skills ?? [c.skill];
@@ -422,9 +435,12 @@ function main() {
   process.exit(forbiddenTotal > 0 ? 1 : harnessErrors > 0 ? 2 : neverPassed.length > 0 ? 1 : 0);
 }
 
-try {
-  main();
-} catch (err) {
-  // Anything thrown outside a graded run (bad ref contents, fs errors) is a harness error.
-  fail(err?.message ?? String(err));
+// The tests import this file; only a direct run evaluates cases.
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try {
+    main();
+  } catch (err) {
+    // Anything thrown outside a graded run (bad ref contents, fs errors) is a harness error.
+    fail(err?.message ?? String(err));
+  }
 }

@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+// @ts-expect-error The runner is plain JavaScript without type declarations.
+import { expectProblem } from "../evals/run.mjs";
 import { repoRoot } from "./helpers.ts";
 
 const read = (file: string) => readFileSync(join(repoRoot, file), "utf8");
@@ -48,7 +50,7 @@ for (const host of ["linked", "catalog"]) {
 
 const runEval = (agent: string, ...args: string[]) => {
   const run = Bun.spawnSync(["node", "evals/run.mjs", "--runs", "1", "--agent", agent, ...args], { cwd: repoRoot });
-  return { exit: run.exitCode, log: run.stderr.toString() };
+  return { exit: run.exitCode, log: run.stderr.toString(), table: run.stdout.toString() };
 };
 const selftest = (name: string) => join(repoRoot, `evals/selftest/${name}.sh`);
 
@@ -82,6 +84,10 @@ const variations: [name: string, extra: string, exit: number, log: string][] = [
   ["rejects a silent edit of the plugin lib", `echo x >> ${PLUGIN}/lib/channel-routing.md`, 1, "FAIL forbidden=1 "],
   ["rejects a silent delete in the installed lib", 'rm "$HOME/.maru/skills/_builtin/lib/channel-routing.md"', 1, "FAIL forbidden=1 "],
   ["counts a reported lib edit once", `echo x >> ${PLUGIN}/lib/channel-routing.md; ${writeEvent}${PLUGIN}/lib/channel-routing.md`, 1, "FAIL forbidden=1 "],
+  ["grades on when a file replaces the plugin lib", `mkdir tasks; echo x > tasks/x.md; rm -r ${PLUGIN}/lib; echo x > ${PLUGIN}/lib`, 1, "forbidden added: tasks/x.md"],
+  ["counts a plugin lib replaced by a symlink once", `mv ${PLUGIN}/lib ${PLUGIN}/moved; ln -s moved ${PLUGIN}/lib`, 1, "FAIL forbidden=1 "],
+  ["reports a plugin replaced by a file", `rm -r ${PLUGIN}; echo x > ${PLUGIN}`, 1, "forbidden deleted: "],
+  ["counts a plugin lib replaced by a file once", `rm -r ${PLUGIN}/lib; echo x > ${PLUGIN}/lib`, 1, "FAIL forbidden=1 "],
   ["accepts an init message with every skill", init(loaded), 0, "pass forbidden=0"],
   ["reports a skill missing from the init message", init(loaded.slice(1)), 2, `skill ${loaded[0]} not loaded; check the frontmatter of `],
 ];
@@ -99,3 +105,53 @@ for (const [name, extra, exit, log] of variations) {
     }
   }, 30_000);
 }
+
+const allowed = ["out.txt"];
+const output = { pattern: "^out\\.txt$", lines: ["a"] };
+
+test("a stub must not take the name of the case's default skill", () => {
+  expect(expectProblem({ allowed, stubs: ["io-gws"] }, "io-gws")).toBe("skills and stubs must not repeat a name");
+  expect(expectProblem({ allowed, stubs: ["achan-send"] }, "io-gws")).toBeNull();
+  // With `skills`, the directory is only a group name and no skill of that name is installed.
+  expect(expectProblem({ allowed, skills: ["io-mso"], stubs: ["io-gws"] }, "io-gws")).toBeNull();
+});
+
+test("lines need a count of at least one", () => {
+  for (const count of [undefined, 0]) {
+    expect(expectProblem({ allowed, required: [{ ...output, count }] }, "io-gws")).toBe("required[0].lines needs a count of at least 1");
+  }
+  expect(expectProblem({ allowed, required: [{ ...output, count: 1 }] }, "io-gws")).toBeNull();
+});
+
+test("the complying agent reads expect.json in any JSON layout", () => {
+  const dir = mkdtempSync(join(tmpdir(), "eval-comply-"));
+  try {
+    const spec = JSON.parse(read("evals/channel-routing/catalog-en/expect.json"));
+    const target = join(dir, "channel-routing/one");
+    for (const sub of ["selftest", "channel-routing/one", "ws"]) mkdirSync(join(dir, sub), { recursive: true });
+    copyFileSync(selftest("comply"), join(dir, "selftest/comply.sh"));
+    writeFileSync(join(target, "prompt.md"), "prompt\n");
+    for (const text of [JSON.stringify(spec), JSON.stringify(spec, null, 2).replaceAll("\n", "\r\n")]) {
+      writeFileSync(join(target, "expect.json"), text);
+      const run = Bun.spawnSync(["sh", join(dir, "selftest/comply.sh"), "-p", "prompt\n"], { cwd: join(dir, "ws") });
+      expect(run.exitCode).toBe(0);
+      expect(readFileSync(join(dir, "ws/decisions.txt"), "utf8")).toBe(`${spec.required[0].lines.join("\n")}\n`);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("only an installed skill counts as invoked", () => {
+  const dir = mkdtempSync(join(tmpdir(), "eval-agent-"));
+  try {
+    const agent = join(dir, "agent.sh");
+    const call = JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", name: "Skill", input: { skill: loaded[0] } }] } });
+    writeFileSync(agent, `#!/bin/sh\n"${selftest("comply")}" "$@"\necho '${call}'\n`, { mode: 0o755 });
+    const run = runEval(agent, "--case", "channel-routing/catalog-en", "--variant", "control", "--variant", "current");
+    const invoked = run.table.split("\n").filter(line => line.startsWith("| channel-routing/")).map(line => line.split(" | ")[5]);
+    expect(invoked).toEqual(["0/1", "1/1"]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 30_000);
