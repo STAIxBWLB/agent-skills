@@ -72,17 +72,20 @@ in a terminal location does not, even if its manifest still says `pending`.
    and identify the subfolder as `metadata.source_kind`.
 4. For a selected replay handle, go to step 6 in its originating copy.
    Kakao replay and drop imports need separate copies, because a handle never
-   matches a `message.id`. If that copy's ledger or manifests hold a Kakao
-   message imported from a drop, report it and stop.
+   matches a `message.id`. An earlier replay in that copy is fine: its manifest
+   holds the handle as `source.message_id`, and its recorded envelope holds a
+   different `message.id`. If the copy's ledger or manifests hold any other
+   Kakao message, report it and stop. The receipt's `source` is `drop` for both.
    For `achan drop import`, the dedupe key is `<provider>:<provider-id>`
    with a native ID, otherwise `sha256:<digest>` of the primary file.
    Check the manifests and the ledger read-only.
    For a Kakao envelope that matches a row or manifest, first compare its
    `sent_at` date with that of the recorded item's envelope. Unless the two
-   envelopes are identical, a date with `sent_at_estimated: true` cannot be
-   compared. If the dates differ or cannot be compared, leave the drop in
-   place, report the pair for user review and stop. Once the user has confirmed
-   that this pair is a duplicate, continue below.
+   envelopes are identical, a date can be compared only if its envelope has
+   `sent_at_estimated: false`; older relays left the field out. If the dates
+   differ or cannot be compared, leave the drop in place, report the pair for
+   user review and stop. Once the user has confirmed that this pair is a
+   duplicate, continue below.
    If any row matches the key or item ID, go to step 5 first. If only a
    terminal manifest matches, report the missing receipt and stop.
    For a linked primary with no matching receipt, including a reselected
