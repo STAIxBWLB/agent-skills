@@ -96,13 +96,16 @@ and stop. Only `achan` writes new intake receipts.
      `null`). Scope uses `["achan-read/v1", provider, account, operation, team, resource, channel]`.
      Identity uses `[provider, account, team, resource, schema, message.id]`
      with the last two fields from the adjacent `message.json` envelope.
-   - For Kakao replay, run `achan io kakao stage <handle> --json`. Use the channel
-     from `kakao.json` and `<provider>:<handle>` for a relay message or
+   - For Kakao replay, run `achan io kakao stage <handle> --json`. Read the
+     channel from `kakao.json` at the root of the originating copy.
+     Use `<provider>:<handle>` for a relay message or
      `sha256:<digest>` for an `export-<digest>` handle.
 7. Read the successful command's JSON `outcome`. A single-file import returns
    only this field. Staging also omits the item ID and path.
    - `duplicate` or `replayed` created nothing. Check existing receipts as
-     in step 5 and stop if unresolved. Never retry under a new identity.
+     in step 5. If `replayed` mail has no match for `<provider>:<identity>`,
+     report that the message may already be recorded under another mail key.
+     Stop if unresolved. Never retry under a new identity.
    - `imported` created a pending item and receipt. `recovered` restored the
      receipt for the existing item. Handle staging returns `staged` for either.
      For all three, look up the unique pending manifest by channel and

@@ -8,6 +8,10 @@ All notable changes to Agent Skills and the historical skill bundle are document
 
 - `inbox-intake` and `inbox-process` now require `achan` for staging and interactive filing. Without it, they stop before the write and report the unfinished step. Live filing requires the owner to set `inbox.filing: live` and a person to approve the exact preview. Close, reject and duplicate stay pending without a locked workspace command. Repeating an interrupted import with the same inputs restores its missing receipt (#250, #252).
 
+### Fixed
+
+- `inbox-intake` recognizes legacy `ingest` receipts, so desktop review can reuse a pending item without importing it again. It looks up the pending item for `staged`, checks existing receipts for `replayed` and uses `achan io kakao stage` for Kakao replay. The unused manifest starter template is no longer shipped (#254).
+
 ## [0.4.1] - 2026-12-31
 
 ### Changed
