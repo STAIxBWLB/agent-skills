@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { repoRoot } from "./helpers.ts";
@@ -151,6 +151,28 @@ for (const [name, config, args, message] of [
     expect(run.queuedDirs).toEqual([]);
     expect(run.stdout).toBe("");
     expect(run.stderr.trimEnd()).toBe(`relay_root_not_configured: ${message}`);
+  });
+}
+
+for (const [name, work, cause] of [
+  ["a file as --work", "file", "Not a directory"],
+  ["a folder in place of the configuration", ".", "Is a directory"],
+] as const) {
+  test(`${name} names the read error without queueing or printing the path`, () => {
+    const base = realpathSync(mkdtempSync(join(tmpdir(), "kakao-send-")));
+    try {
+      writeFileSync(join(base, "file"), "");
+      mkdirSync(join(base, "workspace.config.yaml"));
+      const run = Bun.spawnSync(["python3", "-IB", script, "--work", join(base, work), "--chat", "room", "--text", "hi"], { cwd: base });
+      expect(run.exitCode).toBe(1);
+      expect(run.stdout.toString()).toBe("");
+      expect(run.stderr.toString().trimEnd()).toBe(
+        `Cannot read workspace.config.yaml: ${cause}. Check --work or use --relay-root.`,
+      );
+      expect(readdirSync(base).sort()).toEqual(["file", "workspace.config.yaml"]);
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
   });
 }
 

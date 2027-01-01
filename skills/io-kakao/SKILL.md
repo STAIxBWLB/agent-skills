@@ -48,6 +48,9 @@ python3 scripts/kakao_send.py --work <workRoot> \
   --chat "<exact room name>" --text "message"
 ```
 
+- If the script stops on `workspace.config.yaml` or `relay_root`, read
+  `references/workspace-config.md` before you pass `--relay-root` or edit the
+  file.
 - Always confirm with the user before sending to other people.
 - Send text only. The relay fails any request with an attachment, including its
   text.
@@ -77,5 +80,6 @@ python3 scripts/kakao_send.py --work <workRoot> \
 
 ## References
 
-- `references/workspace-config.md` - expected runtime provider keys
+- `references/workspace-config.md` - runtime provider keys, the YAML the send
+  script accepts, and how to choose the queue folder
 - `references/relay-layout.md` - relay bus tree, single-writer rule, schemas
