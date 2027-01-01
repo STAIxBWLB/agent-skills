@@ -109,44 +109,40 @@ in a terminal location does not, even if its manifest still says `pending`.
      handle. If `exports_held` is not 0, files there exceed the limit of 8 MiB
      each or 32 MiB in total: ask for a copy that holds only the needed export.
      Go to step 6 for a listed export.
-   - `collect` does not report why a relay handle is unlisted. Give the user
-     possible reasons, not an established one. Ask them to check that
-     `window_days` in the copy's root `kakao.json` covers the message's date,
-     that `bus/` holds the message and the complete record of any attachment,
-     and that `intake/` holds the attached file. If `evidence` in the
-     checkpoint suggests that the message's attachment fits more than one date,
-     name every candidate date from its `days` as another possible reason and ask
-     the user to review those records. An answer does not make the handle
-     stageable: collect again and select a listed handle.
-   - Add what `captures` in the `collect` output shows: each count that is not
-     0, except `linked`, and `pending` if it is true. These are possible reasons
-     too. The output does not say which handle a count affects, so say that it
-     is unknown.
+   - For an unlisted relay handle, report nonzero `captures` counts except
+     `linked`, plus `pending` if true. `unmatched` includes `over_budget` and
+     `oversized`. If `captures.unlinked` is absent, say the reason is unknown
+     and ask the user to update `achan` to 0.1.10 or later. Do not guess.
+     Counts without entries (`malformed`, `pending`, `inferred`, `ambiguous`)
+     give only possible reasons. Say the affected handle is unknown.
      - `malformed`: rows of `bus/media/captured.jsonl` cannot be read.
      - `pending`: the last row of that file has no newline at its end, so it was
        not read, even if it looks complete. Ask for a fully synced copy before
        collecting again.
-     - `over_budget`: a file did not fit in what was left of the scan limit.
-       Suggest a smaller isolated copy that holds only the needed files, and
-       keep the originals.
-     - `oversized`: the recorded `size_bytes` or the file itself exceeds the
-       size limit for one file. Ask the user to check both; a smaller copy does
-       not help.
-     - `unmatched`: `achan` could not confirm that a recorded file belongs to
-       its message. This counts the `over_budget` and `oversized` files again.
-       If it is higher than those two together, ask the user to compare the
-       row's `room_slug` with the message's folder under `bus/messages/`, its
-       `message_id` and `name` with the envelope, and its `name`, `size_bytes`
-       and `sha256` with the local file. `intake/verified.json` is a JSON object
-       that maps a handle to the file's SHA-256 in lowercase hex. A row without
-       `sha256` needs an entry there, and an entry must equal the row's `sha256`
-       if both exist. Only the user adds or corrects either value, from a source
-       they trust. Do not compute one from the local file or write it: that
-       would only confirm the file against itself.
-       If all of these agree, check the `name` itself: `achan` does not accept
-       one that starts or ends with a dot or a space, contains a colon or a
-       control character, or is `verified.json`. Report that replay cannot stage
-       that file, and do not rename it.
+     - For each `captures.unlinked` entry, report its 1-based `line` in
+       `bus/media/captured.jsonl`, `handle` if present and `reason` (the first
+       failed check). A matching handle establishes why its file was not linked.
+       Without a handle, say the row cannot be tied to a message. Ask the user
+       to check the specific discrepancy in the row, envelope or local file.
+       If `captures.unlinked_truncated` is true, say that only the first 100
+       unmatched rows are listed.
+       For `over_budget`, suggest a smaller isolated copy and keep the originals.
+       For `oversized`, a smaller copy cannot help. Ask the user to check both
+       `size_bytes` and the actual file size.
+       For `no_digest` or `digest_conflict`, only the user may add or correct
+       the row's `sha256` or the entry in `intake/verified.json` (a JSON object
+       mapping handles to lowercase hex SHA-256) from a trusted source.
+       Never compute the digest from the local file or write it.
+       For `name_not_accepted`, report that replay cannot stage the file.
+       Do not rename it.
+   - For `message_not_in_scan`, only an earlier scan saw the message. Ask
+     the user to check that `window_days` in the copy's root `kakao.json`
+     covers its date and that `bus/` holds the message. If the list has no
+     matching handle, suggest these checks as possibilities. Also check for
+     the complete attachment record in `bus/` and the file in `intake/`. If
+     checkpoint `evidence` suggests several dates for the attachment, name
+     every candidate in `days` and ask the user to review those records.
+     Leave the handle unstaged until a new collection lists it in `selections`.
    - For a listed new relay handle, compare `evidence[<handle>].id` with the
      `message.id` of every recorded envelope. Without a match, go to step 6. On
      a match, leave this handle unstaged and apply the date check below to the
