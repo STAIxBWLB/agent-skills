@@ -8,6 +8,7 @@ optional hooks:
 ```yaml
 inbox:
   root: <workspace>/inbox
+  filing: off
   paths:
     drop: drop
     items: items
@@ -47,6 +48,11 @@ inbox:
     processed_source_cleanup: [~/Downloads]
     processed_inbox_cleanup: true
 ```
+
+Live filing is off by default. Only the owner can enable `inbox.filing: live`
+for `achan item apply` in a real inbox. It still requires a person's approval
+of the exact plan and fingerprint. Leave the setting unchanged. Review,
+proposals and intake do not require live filing.
 
 For the argv hook contracts, read `../SKILL.md` §Hooks.
 

@@ -4,6 +4,10 @@ All notable changes to Agent Skills and the historical skill bundle are document
 
 ## [Unreleased]
 
+### Changed
+
+- `inbox-intake` and `inbox-process` now require `achan` for staging and interactive filing. Without it, they stop before the write and report the unfinished step. Live filing requires the owner to set `inbox.filing: live` and a person to approve the exact preview. Close, reject and duplicate stay pending without a locked workspace command. Repeating an interrupted import with the same inputs restores its missing receipt (#250, #252).
+
 ## [0.4.1] - 2026-12-31
 
 ### Changed
