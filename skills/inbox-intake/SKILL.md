@@ -42,13 +42,15 @@ for the same `item_id` as the intake receipt. Check the channel and dedupe key
 against the manifest even if the legacy row omits them. Report conflicts
 and stop. Only `achan` writes new intake receipts.
 
-Look up a native ID in receipts and manifests as both `<provider>:<id>` and
-the bare `<id>` that older records hold. A bare key matches only a record with
-the same provider. If that record names no provider, or another provider on the
-same channel, leave the drop in place, report the pair for user review and stop.
-`achan` does not match a bare ID that contains `:`, such as the `sha256:` ID of
-a Kakao relay message. If only that form matches, never import or stage the
-drop, even to recover a receipt.
+Look up a native ID in the ledger and in the pending and terminal manifests, as
+both `<provider>:<id>` and the bare `<id>` that older records hold. Join a
+matching manifest to its rows by item ID, since older rows can lack the key. A
+bare key matches only a record with the same provider. If that record names no
+provider, or another provider on the same channel, leave the drop in place,
+report the pair for user review and stop. `achan` does not match a bare ID that
+contains `:`, such as the `sha256:` ID of a Kakao relay message. If only that
+form matches and no receipt exists, report it and stop, without an import, stage
+or recovery.
 
 1. Identify the root source channel from the user request, file path, or
    connector result. If the channel is absent from config, stop and show the
@@ -66,8 +68,14 @@ drop, even to recover a receipt.
 4. For a selected replay handle, go to step 6 in its originating copy.
    For `achan drop import`, the dedupe key is `<provider>:<provider-id>`
    with a native ID, otherwise `sha256:<digest>` of the primary file.
-   Check pending manifests and the ledger read-only. If any row matches
-   the key or item ID, go to step 5 first.
+   Check the manifests and the ledger read-only.
+   For a Kakao envelope that matches a row or manifest, first compare its
+   `sent_at` date with that of the recorded item's envelope. If the dates
+   differ or cannot be compared, leave the drop in place, report the pair for
+   user review and stop. Once the user has confirmed that this pair is a
+   duplicate, continue below.
+   If any row matches the key or item ID, go to step 5 first. If only a
+   terminal manifest matches, report the missing receipt and stop.
    For a linked primary with no matching receipt, including a reselected
    desktop drop, recover only if exactly one pending item matches the
    channel and key. Verify the original filenames, roles and hashes against
@@ -76,12 +84,7 @@ drop, even to recover a receipt.
    ID (or its absence) and supporting files in the same order and roles.
    Expect `recovered` for that item. Stop and report any uncertain inputs,
    conflicting records, unexpected result or other unresolved link.
-5. For a Kakao envelope whose key matches in either form, first compare its
-   `sent_at` date with that of the recorded item's envelope. If the dates
-   differ or cannot be compared, leave the drop in place, report the pair for
-   user review and stop.
-   Once the user has confirmed that this pair is a duplicate, continue below.
-   If the dedupe key already exists in the ledger or a row identifies the
+5. If the dedupe key already exists in the ledger or a row identifies the
    item, skip import. If a pending item has matching rows but none is an
    intake receipt, stop and report it. In a desktop review (`reviewFlow: true`),
    leave the drop in place without a second intake write. If a unique pending
