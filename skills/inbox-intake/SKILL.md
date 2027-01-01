@@ -37,6 +37,11 @@ reading the item and ledger for the write, then hold it through publication.
 If it cannot lock or refuses, stop and report the unfinished step. Never
 create or move items or write receipt rows by hand.
 
+For every receipt lookup, count an existing `intake` or legacy `ingest` event
+for the same `item_id` as the intake receipt. Check the channel and dedupe key
+against the manifest even if the legacy row omits them. Report conflicts
+and stop. Only `achan` writes new intake receipts.
+
 1. Identify the root source channel from the user request, file path, or
    connector result. If the channel is absent from config, stop and show the
    missing channel key.
@@ -50,7 +55,8 @@ create or move items or write receipt rows by hand.
    read-only lookup below before any processing or staging.
 3. For a provider subfolder such as `drop/mso/mail/`, keep the root channel
    and identify the subfolder as `metadata.source_kind`.
-4. For `achan drop import`, the dedupe key is `<provider>:<provider-id>`
+4. For a selected replay handle, go to step 6 in its originating copy.
+   For `achan drop import`, the dedupe key is `<provider>:<provider-id>`
    with a native ID, otherwise `sha256:<digest>` of the primary file.
    Check pending manifests and the ledger read-only. If any row matches
    the key or item ID, go to step 5 first.
@@ -63,32 +69,49 @@ create or move items or write receipt rows by hand.
    Expect `recovered` for that item. Stop and report any uncertain inputs,
    conflicting records, unexpected result or other unresolved link.
 5. If the dedupe key already exists in the ledger or a row identifies the
-   item, skip import. Stop and report conflicting records or a pending
-   item with only non-intake events. In a desktop review (`reviewFlow: true`),
-   leave the drop in place without a second intake write. If the receipt
-   identifies a unique pending manifest with the same item ID, channel and
-   dedupe key, return that pending item for review once. For a terminal item,
+   item, skip import. If a pending item has matching rows but none is an
+   intake receipt, stop and report it. In a desktop review (`reviewFlow: true`),
+   leave the drop in place without a second intake write. If a unique pending
+   manifest matches the selected channel and dedupe key and its ID matches
+   the receipt, return that pending item for review once. For a terminal item,
    report the receipt in the summary only. Report missing or ambiguous
    item matches as unresolved.
    In ordinary intake, skip already linked files without a duplicate write.
    For any required transition to `items/duplicate/` and its receipt use the
    workspace's locked duplicate command. If absent, report the unfinished
    duplicate step and stop.
-6. For an eligible new group or a verified recovery, keep the source and run
-   `achan drop import <primary> --channel <channel> --json` from the workspace
-   root. Add `--provider-id <id>` for a native ID and one `--file <role>=<path>`
-   per supporting file. For a selected replay handle use `achan stage <handle>`
-   in its originating copy instead. If the required command is unavailable,
-   stop and report what remains to stage or recover.
-7. Read the successful import's JSON `outcome`. A single-file import returns
-   only this field, with no item ID or path. `imported` created a pending item
-   and receipt. `recovered` restored the receipt for the existing item.
-   `duplicate` created nothing. Check existing receipts as in step 5 and
-   stop if unresolved. Never retry a duplicate under a new identity.
-   For `imported` or `recovered`, look up the unique pending manifest by
-   channel and `dedupe_key` read-only. Check its `id` against the intake
-   receipt's `item_id` before passing that ID to `inbox-process`. If the
-   result is unknown or the match is missing or ambiguous, stop and report it.
+6. Keep the source. Use the command for the selected input at its workspace
+   root. If the command or the lookup identity is unavailable, stop and
+   report what is missing. Use the channel's configured provider for each
+   `<provider>` prefix.
+   - For a new drop or verified recovery, run
+     `achan drop import <primary> --channel <channel> --json`.
+     Add `--provider-id <id>` for a native ID and one `--file <role>=<path>`
+     per supporting file.
+   - For a recorded read, run `achan stage <handle> --json`. Use the
+     `read.json` source's channel and `<provider>:<identity>`. Match the
+     source to the handle's `binding.json` scope under
+     `reads/artifacts/<handle>/` in the state directory. Both digests are
+     lowercase SHA-256 hex over compact UTF-8 JSON arrays (absent team is
+     `null`). Scope uses `["achan-read/v1", provider, account, operation, team, resource, channel]`.
+     Identity uses `[provider, account, team, resource, schema, message.id]`
+     with the last two fields from the adjacent `message.json` envelope.
+   - For Kakao replay, run `achan io kakao stage <handle> --json`. Read the
+     channel from `kakao.json` at the root of the originating copy.
+     Use `<provider>:<handle>` for a relay message or
+     `sha256:<digest>` for an `export-<digest>` handle.
+7. Read the successful command's JSON `outcome`. A single-file import returns
+   only this field. Staging also omits the item ID and path.
+   - `duplicate` or `replayed` created nothing. Check existing receipts as
+     in step 5. If `replayed` mail has no match for `<provider>:<identity>`,
+     report that the message may already be recorded under another mail key.
+     Stop if unresolved. Never retry under a new identity.
+   - `imported` created a pending item and receipt. `recovered` restored the
+     receipt for the existing item. Handle staging returns `staged` for either.
+     For all three, look up the unique pending manifest by channel and
+     `dedupe_key` read-only. Check its `id` against the intake receipt's
+     `item_id` before passing that ID to `inbox-process`.
+   - Stop and report an unknown outcome or a missing or ambiguous match.
 
 ## Rules
 
@@ -111,4 +134,3 @@ create or move items or write receipt rows by hand.
 - `references/manifest-schema.md` - normalized inbox item schema
 - `references/receipt-schema.md` - receipt schema and event vocabulary
 - `references/workspace-config.md` - expected runtime config keys
-- `templates/manifest.yaml` - manifest starter template
