@@ -81,8 +81,8 @@ in a terminal location does not, even if its manifest still says `pending`.
    `sent_at` date with that of the recorded item's envelope. Unless the two
    envelopes are identical, a date with `sent_at_estimated: true` cannot be
    compared. If the dates differ or cannot be compared, leave the drop in
-   place, report the pair for user review and stop. Once the user has confirmed that this pair is a
-   duplicate, continue below.
+   place, report the pair for user review and stop. Once the user has confirmed
+   that this pair is a duplicate, continue below.
    If any row matches the key or item ID, go to step 5 first. If only a
    terminal manifest matches, report the missing receipt and stop.
    For a linked primary with no matching receipt, including a reselected
