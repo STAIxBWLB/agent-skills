@@ -6,6 +6,21 @@ import { repoRoot } from "./helpers.ts";
 
 const script = join(repoRoot, "skills/io-kakao/scripts/kakao_send.py");
 
+function runWithConfig(config: string) {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), "kakao-send-")));
+  try {
+    writeFileSync(join(base, "workspace.config.yaml"), config);
+    const run = Bun.spawnSync(["python3", "-IB", script, "--work", base, "--chat", "room", "--text", "hi"], {
+      cwd: base,
+      env: { ...process.env, HOME: base, USERPROFILE: base },
+    });
+    const queued = readdirSync(base, { recursive: true }).map(String).filter(file => file.endsWith(".json"));
+    return { exitCode: run.exitCode, stderr: run.stderr.toString(), queuedDirs: queued.map(file => dirname(file)) };
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+}
+
 // Relative roots keep the temporary path, which may itself contain " #", out of the YAML.
 for (const [value, folder] of [
   ['"Project #1/relay"', "Project #1/relay"],
@@ -17,17 +32,27 @@ for (const [value, folder] of [
   ["relay", "relay"],
 ]) {
   test(`relay_root: ${value} queues in ${folder}`, () => {
-    const base = realpathSync(mkdtempSync(join(tmpdir(), "kakao-send-")));
-    try {
-      writeFileSync(join(base, "workspace.config.yaml"),
-        `io:\n  providers:\n    kakao:\n      relay_root: ${value}\n`);
-      const run = Bun.spawnSync(["python3", "-IB", script, "--work", base, "--chat", "room", "--text", "hi"], { cwd: base });
-      expect(run.stderr.toString()).toBe("");
-      expect(run.exitCode).toBe(0);
-      const queued = readdirSync(base, { recursive: true }).map(String).filter(file => file.endsWith(".json"));
-      expect(queued.map(file => dirname(file))).toEqual([join(folder, "outbox", "pending")]);
-    } finally {
-      rmSync(base, { recursive: true, force: true });
-    }
+    const run = runWithConfig(`io:\n  providers:\n    kakao:\n      relay_root: ${value}\n`);
+    expect(run.stderr).toBe("");
+    expect(run.exitCode).toBe(0);
+    expect(run.queuedDirs).toEqual([join(folder, "outbox", "pending")]);
   });
 }
+
+test("a comment-only relay_root is unconfigured and queues nothing", () => {
+  const run = runWithConfig("io:\n  providers:\n    kakao:\n      relay_root: # configure later\n");
+  expect(run.exitCode).toBe(1);
+  expect(run.stderr).toContain("relay_root_not_configured");
+  expect(run.queuedDirs).toEqual([]);
+});
+
+test("comments on the io, providers and kakao sections preserve relay_root", () => {
+  const run = runWithConfig(`io: # config
+  providers: # channels
+    kakao: # relay settings
+      relay_root: relay
+`);
+  expect(run.stderr).toBe("");
+  expect(run.exitCode).toBe(0);
+  expect(run.queuedDirs).toEqual([join("relay", "outbox", "pending")]);
+});
