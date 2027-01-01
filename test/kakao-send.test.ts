@@ -56,3 +56,11 @@ test("comments on the io, providers and kakao sections preserve relay_root", () 
   expect(run.exitCode).toBe(0);
   expect(run.queuedDirs).toEqual([join("relay", "outbox", "pending")]);
 });
+
+test("annotations stay unevaluated, so the script starts on Python 3.9", () => {
+  const code = "import runpy, sys; print(repr(runpy.run_path(sys.argv[1])['resolve_relay_root'].__annotations__['override']))";
+  const run = Bun.spawnSync(["python3", "-IB", "-c", code, script]);
+  expect(run.stderr.toString()).toBe("");
+  // The quotes show a string. An evaluated annotation prints without them.
+  expect(run.stdout.toString().trim()).toBe("'str | None'");
+});
