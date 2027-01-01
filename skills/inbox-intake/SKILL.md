@@ -116,6 +116,21 @@ in a terminal location does not, even if its manifest still says `pending`.
      name every candidate date from its `days` as another possible reason and ask
      the user to review those records. An answer does not make the handle
      stageable: collect again and select a listed handle.
+   - Add what `captures` in the `collect` output shows: each count that is not
+     0, except `linked`, and `pending` if it is true. These are possible reasons
+     too. The output does not say which handle a count affects, so say that it
+     is unknown.
+     - `malformed`: rows of `bus/media/captured.jsonl` cannot be read.
+     - `pending`: the last row of that file has no newline at its end, so it was
+       not read, even if it looks complete. Ask for a fully synced copy before
+       collecting again.
+     - `over_budget`: a file did not fit in what was left of the scan limit.
+       Suggest a smaller isolated copy that holds only the needed files, and
+       keep the originals.
+     - `oversized`: the recorded `size_bytes` or the file itself exceeds the
+       size limit for one file. Ask the user to check both; a smaller copy does
+       not help. `unmatched` counts these files and the `over_budget` ones
+       again.
    - For a listed new relay handle, compare `evidence[<handle>].id` with the
      `message.id` of every recorded envelope. Without a match, go to step 6. On
      a match, leave this handle unstaged and apply the date check below to the
