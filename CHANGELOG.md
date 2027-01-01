@@ -4,6 +4,10 @@ All notable changes to Agent Skills and the historical skill bundle are document
 
 ## [Unreleased]
 
+### Changed
+
+- For each Kakao file listed in `captures.unlinked`, `inbox-intake` now reports the manifest line, the handle when available and the reason the file was not linked. If the field is missing, the skill asks the user to update `achan` to 0.1.10 or later (#287).
+
 ## [0.5.3] - 2027-01-02
 
 ### Changed
