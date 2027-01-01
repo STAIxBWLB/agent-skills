@@ -4,6 +4,8 @@ All notable changes to Agent Skills and the historical skill bundle are document
 
 ## [Unreleased]
 
+## [0.5.3] - 2027-01-02
+
 ### Changed
 
 - The `inbox-intake` skill now reads the optional `metadata.origin` that `achan` records (`drop`, `replay` or `download`) to tell a Kakao replay from a drop import. An item without the field has an unknown origin and is checked as before (STAIxBWLB/agent-channels#176).
