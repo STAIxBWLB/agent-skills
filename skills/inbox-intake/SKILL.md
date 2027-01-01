@@ -118,8 +118,10 @@ or recovery.
      `sha256:<digest>` for an `export-<digest>` handle.
 7. Read the successful command's JSON `outcome`. A single-file import returns
    only this field. Staging also omits the item ID and path.
-   - `duplicate` or `replayed` created nothing. Check existing receipts as
-     in step 5. If `replayed` mail has no match for `<provider>:<identity>`,
+   - `duplicate` or `replayed` created nothing. For a Kakao envelope, make the
+     step 4 date check on a match it has not covered, since another intake can
+     register the key after the lookup. Then check existing receipts as in
+     step 5. If `replayed` mail has no match for `<provider>:<identity>`,
      report that the message may already be recorded under another mail key.
      Stop if unresolved. Never retry under a new identity.
    - `imported` created a pending item and receipt. `recovered` restored the

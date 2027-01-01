@@ -70,6 +70,7 @@ Prefer source-native identifiers when available:
 - email/message: RFC 5322 message ID or provider message ID
 - cloud document: drive item ID, file ID, or source URI
 - chat message: chat ID plus message ID or export row ID
+- Kakao relay envelope: its `message.id` unchanged, without the chat ID
 - channel-root local file: SHA-256 digest of primary file
 
 If a source ID might expose private account details, store it only in the
