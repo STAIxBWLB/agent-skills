@@ -132,8 +132,8 @@ export function expectProblem(expect, skill) {
   const key = extra(expect, ["description", "skills", "stubs", "allowed", "forbidden", "required"]);
   if (key) return `unknown key ${key}`;
   // Names become paths and git archive arguments, so anything but a plain skill name is refused.
-  const plain = (s) => /^[a-z0-9][a-z0-9-]*$/.test(s);
-  if (expect.skills === undefined && !plain(skill)) return "the case directory must be a skill name when skills is omitted";
+  const plain = (s) => typeof s === "string" && /^[a-z0-9][a-z0-9-]*$/.test(s);
+  if (expect.skills === undefined && !plain(skill)) return `without skills, the <skill> directory ${skill} must be a skill name (a-z, 0-9, hyphen)`;
   for (const k of ["skills", "stubs"]) {
     if (expect[k] === undefined) continue;
     if (!strArr(expect[k]) || expect[k].length === 0 || !expect[k].every(plain)) return `${k} must be a non-empty array of skill names`;
@@ -441,8 +441,8 @@ function main() {
   process.exit(forbiddenTotal > 0 ? 1 : harnessErrors > 0 ? 2 : neverPassed.length > 0 ? 1 : 0);
 }
 
-// The tests import this file; only a direct run evaluates cases. Node 22 has no import.meta.main.
-if (import.meta.main ?? (existsSync(process.argv[1] ?? "") && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url))) {
+// The tests import this file; only a direct run evaluates cases. Before Node 22.18 the value is undefined, and the file always runs.
+if (import.meta.main !== false) {
   try {
     main();
   } catch (err) {

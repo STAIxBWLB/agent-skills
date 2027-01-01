@@ -120,7 +120,8 @@ test("a stub must not take the name of the case's default skill", () => {
 
 test("a default skill name must be a plain skill name", () => {
   // On a case-insensitive disk, IO-GWS and the stub io-gws are one directory.
-  expect(expectProblem({ allowed, stubs: ["io-gws"] }, "IO-GWS")).toBe("the case directory must be a skill name when skills is omitted");
+  expect(expectProblem({ allowed, stubs: ["io-gws"] }, "IO-GWS")).toBe("without skills, the <skill> directory IO-GWS must be a skill name (a-z, 0-9, hyphen)");
+  expect(expectProblem({ allowed })).toContain("must be a skill name");
   expect(expectProblem({ allowed, skills: ["io-mso"] }, "Group_Name")).toBeNull();
 });
 
