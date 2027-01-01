@@ -8,6 +8,10 @@ All notable changes to Agent Skills and the historical skill bundle are document
 
 - `io-kakao` and `inbox-intake` ask the user to review two envelopes that share a `message.id` but differ in `sent_at` date before they treat the later one as a duplicate. The relay layout now says that media intake can still copy a finished download before the relay moves it to its room folder (#239).
 
+### Fixed
+
+- `io-kakao` now stops without queuing a message when `relay_root` contains only a comment. Comments after `io`, `providers` or `kakao` no longer hide the configured relay path (#239).
+
 ## [0.5.0] - 2027-01-01
 
 ### Changed
