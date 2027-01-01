@@ -126,6 +126,11 @@ files into `inbox/drop/kakao/files/` (matching the channel `source_kinds`
 mapping); from there the normal `inbox-intake` → `inbox-process kakao`
 pipeline runs (classification and routing stay confirmation-gated).
 
+The copy keeps only the file name. Two new envelopes from different day folders
+that share a name, possible in archives from older relays, leave only the later
+one in the drop. Before the first "Process now" on such an archive, look for
+names that repeat across `messages/` day folders and have the user review them.
+
 The media step reads only files directly under `media/_incoming/`. It needs two
 relay settings:
 
@@ -134,6 +139,8 @@ relay settings:
   or `~/` path; the relay does not resolve it against `sync_root`.
 - `files.room_folders` is `false`, the default. When it is `true`, the relay
   moves ordinary file downloads to `media/_incoming/<room-slug>/`, and this step
-  skips them. Captured photos stay in `media/_incoming/` and are still copied. A
-  consumer that supports room folders finds each file through `saved_path` in
+  skips the moved files. A finished download stays directly under
+  `media/_incoming/` until a relay pass over its room moves it, so this step can
+  still copy it. Captured photos stay there and are copied. A consumer that
+  supports room folders finds each file through `saved_path` in
   `media/captured.jsonl`, a path on the relay machine.
