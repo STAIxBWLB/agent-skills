@@ -1,6 +1,6 @@
 {
   "name": "@staix/agent-skills",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "private": false,
   "description": "Portable skills and command-line tooling for AI agent hosts",
   "devDependencies": {
