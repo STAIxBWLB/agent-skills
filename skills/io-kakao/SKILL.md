@@ -40,7 +40,7 @@ layout and schemas are defined in `references/relay-layout.md`.
 ## Send (queued, relay)
 
 Use `scripts/kakao_send.py` to enqueue a `kakao-send/v1` request; the
-dedicated-Mac relay performs the actual send. The script needs Python 3.10 or
+dedicated-Mac relay performs the actual send. The script needs Python 3.9 or
 later:
 
 ```bash
