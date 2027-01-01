@@ -12,6 +12,7 @@ All notable changes to Agent Skills and the historical skill bundle are document
 
 - The `io-kakao` send script now names the kind of error when it cannot read `workspace.config.yaml` and says to check `--work`. The Send section says to read the configuration reference before passing `--relay-root` or editing the file (#278).
 - The `inbox-intake` skill now reports the `captures` counts of `achan io kakao collect` as possible reasons when a Kakao message is not listed, and suggests a smaller isolated copy when a file does not fit in the scan limit (#272).
+- The `inbox-intake` skill now says what to check when `achan` cannot confirm that a recorded Kakao file belongs to its message, and leaves a missing digest in `intake/verified.json` to the user (#282).
 
 ## [0.5.2] - 2027-01-02
 

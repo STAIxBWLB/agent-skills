@@ -131,8 +131,16 @@ in a terminal location does not, even if its manifest still says `pending`.
        keep the originals.
      - `oversized`: the recorded `size_bytes` or the file itself exceeds the
        size limit for one file. Ask the user to check both; a smaller copy does
-       not help. `unmatched` counts these files and the `over_budget` ones
-       again.
+       not help.
+     - `unmatched`: `achan` could not confirm that a recorded file belongs to
+       its message. This counts the `over_budget` and `oversized` files again.
+       If it is higher than those two together, ask the user to compare the
+       row's `message_id` and `name` with the envelope, and its `name`,
+       `size_bytes` and `sha256` with the local file. A row without `sha256`
+       needs an entry in `intake/verified.json`, a JSON object that maps the
+       handle to the file's SHA-256 in lowercase hex. Only the user adds it,
+       from a source they trust. Do not compute it from the local file or write
+       it: that would only confirm the file against itself.
    - For a listed new relay handle, compare `evidence[<handle>].id` with the
      `message.id` of every recorded envelope. Without a match, go to step 6. On
      a match, leave this handle unstaged and apply the date check below to the
