@@ -35,8 +35,9 @@ It accepts this subset of YAML.
   indentation. Blank lines, comment lines and one initial `---` are allowed.
   A space followed by `#` starts a trailing comment outside quotes. A hash
   inside quotes or in `relay#1` belongs to the value.
-- Write `key:` or `key: value`. Start an unquoted key with an ASCII letter,
-  digit or underscore. Later characters can also include `.`, `/` and `-`.
+- Write `key:` or `key: value`. Keys must be unquoted, including in inline
+  maps. Start each key with an ASCII letter, digit or underscore. Later
+  characters can also include `.`, `/` and `-`.
   Align siblings and indent children under empty entries. Lists accept
   `- item`, `- key: value` and `- - item`. A list can start in the same
   column as its parent key.
