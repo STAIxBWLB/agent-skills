@@ -129,19 +129,20 @@ in a terminal location does not, even if its manifest still says `pending`.
        For `over_budget`, suggest a smaller isolated copy and keep the originals.
        For `oversized`, a smaller copy cannot help. Ask the user to check both
        `size_bytes` and the actual file size.
-       For `no_digest` or `digest_conflict`, only the user may add or correct
-       the row's `sha256` or the entry in `intake/verified.json` (a JSON object
-       mapping handles to lowercase hex SHA-256) from a trusted source.
-       Never compute the digest from the local file or write it.
+       For `no_digest`, `digest_conflict` or `digest_mismatch`, only the user
+       may add or correct the row's `sha256` or its entry in `intake/verified.json`
+       (a JSON object mapping handles to lowercase hex SHA-256). Ask for
+       a trusted source independent of the local file.
+       Never compute the digest from that file or write it.
        For `name_not_accepted`, report that replay cannot stage the file.
        Do not rename it.
    - For `message_not_in_scan`, only an earlier scan saw the message. Ask
      the user to check that `window_days` in the copy's root `kakao.json`
-     covers its date and that `bus/` holds the message. If the list has no
-     matching handle, suggest these checks as possibilities. Also check for
-     the complete attachment record in `bus/` and the file in `intake/`. If
-     checkpoint `evidence` suggests several dates for the attachment, name
-     every candidate in `days` and ask the user to review those records.
+     covers its date and that `bus/` holds the message. If `unlinked` is absent
+     or has no matching handle, suggest these checks without assuming a cause.
+     Also check for the complete attachment record in `bus/` and the file
+     in `intake/`. If checkpoint `evidence` suggests several dates for the
+     attachment, name every candidate in `days` and ask the user to review them.
      Leave the handle unstaged until a new collection lists it in `selections`.
    - For a listed new relay handle, compare `evidence[<handle>].id` with the
      `message.id` of every recorded envelope. Without a match, go to step 6. On
