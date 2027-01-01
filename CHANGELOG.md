@@ -4,6 +4,10 @@ All notable changes to Agent Skills and the historical skill bundle are document
 
 ## [Unreleased]
 
+### Changed
+
+- The `inbox-intake` skill now reads the optional `metadata.origin` that `achan` records (`drop`, `replay` or `download`) to tell a Kakao replay from a drop import. An item without the field has an unknown origin and is checked as before (STAIxBWLB/agent-channels#176).
+
 ### Fixed
 
 - The `io-kakao` send script now names the kind of error when it cannot read `workspace.config.yaml` and says to check `--work`. The Send section says to read the configuration reference before passing `--relay-root` or editing the file (#278).

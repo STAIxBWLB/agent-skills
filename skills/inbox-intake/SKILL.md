@@ -77,18 +77,20 @@ in a terminal location does not, even if its manifest still says `pending`.
    Kakao, first make these checks there. A handle is not a message ID:
    identify a relay message by the `message.id` in its `kakao-msg/v1` envelope.
    - Find the envelope of every recorded item, except one that is clearly not a
-     relay message: its primary file has another schema, or
-     `source.original_name` rules it out, such as `export.txt` or a PDF. The
-     other manifest fields cannot rule it out, because a replay and a download
-     can look the same there.
+     relay message: its `metadata.origin` is `download`, its primary file has
+     another schema, or `source.original_name` rules it out, such as
+     `export.txt` or a PDF. The other manifest fields cannot rule it out,
+     because without an origin a replay and a download can look the same there.
    - If an envelope is missing, for example after cleanup, read a copy whose
      SHA-256 matches the item's manifest. Without one, name the item and leave
      new relay handles unstaged until the user provides the filed copy or
      confirms that the item did not come from KakaoTalk.
-   - Replay and drop imports need separate copies. An item came from a drop if
-     the ID in its own key is the `message.id` of its envelope. If the copy
-     holds such an item, report it and stop. The receipt's `source` is `drop`
-     for both.
+   - Replay and drop imports need separate copies. An item with an envelope
+     came from a drop if its `metadata.origin` is `drop` or, without that
+     field, if the ID in its own key is the `message.id` of its envelope. If the
+     copy holds such an item, report it and stop. Any other key without the
+     field leaves the origin unknown: continue with the checks below. The
+     receipt's `source` is `drop` for both.
    - Look up the handle's own key from step 6. If a row matches, go to step 5.
      If only a pending manifest matches, step 6 restores the receipt: skip the
      comparison below, but not the collection. If only a terminal manifest

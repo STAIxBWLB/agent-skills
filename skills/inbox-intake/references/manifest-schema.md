@@ -22,6 +22,7 @@ files:
     mime: application/octet-stream
     sha256: "<digest>"
 metadata:
+  origin: drop
   source_kind: ""
   processing_context: ""
   processing_hints: {}
@@ -44,6 +45,16 @@ metadata:
 `channel` is always the root `inbox.channels` key. For source-specific detail,
 such as `drop/mso/mail/` or `drop/kakao/files/`, use `metadata.source_kind`
 instead of creating fine-grained channel names.
+
+## Origin
+
+`metadata.origin` records how the item first entered the inbox. Only `achan`
+writes it: `drop` for a local import, `replay` for a Kakao relay message or
+export, and `download` for anything staged with `achan stage`, including mail
+and chat messages. It is optional. Older items and other writers leave it out,
+and a missing value means unknown, not `drop`. It plays no part in
+deduplication: if the same content arrives another way, the first origin stays.
+Never add or change it in an existing manifest.
 
 ## Processing Hints
 
