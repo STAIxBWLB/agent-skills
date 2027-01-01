@@ -39,6 +39,9 @@ reading the item and ledger for the write, then hold it through publication.
 If it cannot lock or refuses, stop and report the unfinished step. Never
 create or move items or write receipt rows by hand.
 
+An input left for the user, such as a drop held for review or an unstaged
+handle, stays in place. Report why and continue with the other inputs.
+
 For every receipt lookup, count an existing `intake` or legacy `ingest` event
 for the same `item_id` as the intake receipt. Check the channel and dedupe key
 against the manifest even if the legacy row omits them. Report conflicts
@@ -49,10 +52,10 @@ terminal location above, as both `<provider>:<id>` and the bare `<id>` that
 older records hold. Join a matching manifest to its rows by item ID, since older
 rows can lack the key. A bare key matches only a record with the same provider.
 If that record names no provider, or another provider on the same channel,
-leave the drop in place, report the pair for user review and stop. `achan` does
-not match a bare ID that contains `:`, such as the `sha256:` ID of a Kakao relay
-message. If only that form matches and no receipt exists, report it and stop,
-without an import, stage or recovery.
+hold the drop and report the pair for user review. `achan` does not match a
+bare ID that contains `:`, such as the `sha256:` ID of a Kakao relay message.
+If only that form matches and no receipt exists, report it and stop, without
+an import, stage or recovery.
 
 Only an item under the configured pending path counts as pending below. An item
 in a terminal location does not, even if its manifest still says `pending`.
@@ -73,33 +76,49 @@ in a terminal location does not, even if its manifest still says `pending`.
 4. For a selected replay handle, go to step 6 in its originating copy. For
    Kakao, first make these checks there. A handle is not a message ID:
    identify a relay message by the `message.id` in its `kakao-msg/v1` envelope.
-   - Find the envelope of every recorded item, except one whose manifest shows
-     by `source.original_name` that it is not a relay message, such as
-     `export.txt` or a PDF. If an envelope is missing, for example after cleanup, read a copy whose SHA-256
-     matches the item's manifest. Without one, name the item, ask the user for
-     the filed copy and leave new relay handles unstaged.
+   - Find the envelope of every recorded item that can be a relay message.
+     Leave out an item only if its manifest rules that out. Either
+     `source.original_name` does, such as `export.txt` or a PDF, or all three
+     of these hold: `provider` is `gws`, `mso` or `telegram`; `channel` differs
+     from the one in the copy's root `kakao.json`; `source.message_id` is set
+     and does not start with `sha256:`.
+   - If an envelope is missing, for example after cleanup, read a copy whose
+     SHA-256 matches the item's manifest. Without one, name the item, ask the
+     user for the filed copy and leave new relay handles unstaged.
    - Replay and drop imports need separate copies. An item came from a drop if
-     its own key holds the `message.id` of its envelope. If the copy holds such
-     an item, report it and stop. The receipt's `source` is `drop` for both.
+     the ID in its own key is the `message.id` of its envelope. If the copy
+     holds such an item, report it and stop. The receipt's `source` is `drop`
+     for both.
    - Look up the handle's own key from step 6. If a row matches, go to step 5.
      If only a pending manifest matches, step 6 restores the receipt: skip the
      comparison below, but not the collection. If only a terminal manifest
      matches, leave the handle and the item as they are, report the missing
      receipt and ask the user to restore it from the original ledger.
-   - For an `export-<digest>` handle, go to step 6. For relay handles, run
-     `achan io kakao collect --json` once in the copy. If it fails, report its
-     `advice` and leave them unstaged. Leave a handle that `selections` does not
-     list unstaged too. Ask the user to check that `window_days` in the copy's
-     root `kakao.json` covers the message's date, that `bus/` holds the message
-     and the record of any attachment, and that `intake/` holds the attached
-     file, then to collect again and select a listed handle.
-   - For a listed new handle, read `evidence[<handle>].id` in the state
-     directory's `kakao.json` and compare it with the `message.id` of every
-     recorded envelope. Without a match, go to step 6. On a match, leave this handle
-     unstaged and apply the date check below to the pair. If the dates match, or
-     the user confirms a duplicate, report the message as already recorded. Go
-     to step 6 only once the user has confirmed that they are different messages.
-   - A handle left unstaged does not hold back the other selected handles.
+   - List the current handles once in the copy: `achan io kakao exports --json`
+     for `export-<digest>` handles, `achan io kakao collect --json` for relay
+     handles. If a command fails, report its `advice` and leave its handles
+     unstaged. Leave a handle that `selections` does not list unstaged too.
+   - To list an export again, ask the user to put the same file back as a
+     `.txt` directly under the copy's `exports/`. Changed content gets a new
+     handle. If `exports_held` is not 0, files there exceed the limit of 8 MiB
+     each or 32 MiB in total: ask for a copy that holds only the needed export.
+     Go to step 6 for a listed export.
+   - For an unlisted relay handle, look up `evidence[<handle>]` in the state
+     directory's `kakao.json`. If `captures.ambiguous` is not 0 and another
+     `evidence` entry has the same `room_slug` and `id`, tell the user that the
+     attachment cannot be matched to one of the two messages. Report both dates
+     from `days` and ask the user to review the two records. The answer does not
+     make the handle stageable. Otherwise ask the user to check that
+     `window_days` in the copy's root `kakao.json` covers the message's date,
+     that `bus/` holds the message and the record of any attachment, and that
+     `intake/` holds the attached file, then to collect again and select a
+     listed handle.
+   - For a listed new relay handle, compare `evidence[<handle>].id` with the
+     `message.id` of every recorded envelope. Without a match, go to step 6. On
+     a match, leave this handle unstaged and apply the date check below to the
+     pair. If the dates match, or the user confirms a duplicate, report the
+     message as already recorded. Go to step 6 only once the user has confirmed
+     that they are different messages.
 
    For `achan drop import`, the dedupe key is `<provider>:<provider-id>`
    with a native ID, otherwise `sha256:<digest>` of the primary file.
@@ -109,8 +128,10 @@ in a terminal location does not, even if its manifest still says `pending`.
    envelopes are identical, a date can be compared only if its envelope has
    `sent_at_estimated: false`; older relays left the field out. If the dates
    differ or cannot be compared, leave that input in place and report the pair
-   for user review. Once the user has confirmed that this pair is a duplicate,
-   continue below for a drop.
+   for user review. For a drop, continue below once the user has confirmed a
+   duplicate. If the user confirms different messages, leave the drop in place
+   and report it as not recorded: `achan` answers `duplicate` for a shared ID.
+   Do not import it without its ID or move it to `items/duplicate/`.
    If any row matches the key or item ID, go to step 5 first. If only a
    terminal manifest matches, report the missing receipt and stop.
    For a linked primary with no matching receipt, including a reselected
