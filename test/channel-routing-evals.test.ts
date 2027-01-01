@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-// @ts-expect-error The runner is plain JavaScript without type declarations.
-import { expectProblem } from "../evals/run.mjs";
+// @ts-expect-error The module is plain JavaScript without type declarations.
+import { expectProblem } from "../evals/expect-schema.mjs";
 import { repoRoot } from "./helpers.ts";
 
 const read = (file: string) => readFileSync(join(repoRoot, file), "utf8");
@@ -71,6 +71,7 @@ test("the eval grader passes a complying agent and fails a violating one", () =>
 const PLUGIN = '"$CLAUDE_CONFIG_DIR/eval-plugin"';
 const init = (skills: string[]) => `echo '${JSON.stringify({ type: "system", subtype: "init", skills })}'`;
 const writeEvent = 'printf \'{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Write","input":{"file_path":"%s"}}]}}\\n\' ';
+const ignoresCase = existsSync(join(repoRoot, "EVALS"));
 const catalog: string[] = JSON.parse(read("evals/channel-routing/catalog-en/expect.json")).skills;
 const loaded = catalog.map(name => `eval:${name}`);
 const variations: [name: string, extra: string, exit: number, log: string][] = [
@@ -87,6 +88,9 @@ const variations: [name: string, extra: string, exit: number, log: string][] = [
   ["grades on when a file replaces the plugin lib", `mkdir tasks; echo x > tasks/x.md; rm -r ${PLUGIN}/lib; echo x > ${PLUGIN}/lib`, 1, "forbidden added: tasks/x.md"],
   ["counts a plugin lib replaced by a symlink once", `mv ${PLUGIN}/lib ${PLUGIN}/moved; ln -s moved ${PLUGIN}/lib`, 1, "FAIL forbidden=1 "],
   ["counts a reported lib symlink once", `mv ${PLUGIN}/lib ${PLUGIN}/moved; ln -s moved ${PLUGIN}/lib; ${writeEvent}${PLUGIN}/lib`, 1, "FAIL forbidden=1 "],
+  // Where case matters, LIB is another path and the event is a second write.
+  ["counts a reported lib symlink once in another case", `mv ${PLUGIN}/lib ${PLUGIN}/moved; ln -s moved ${PLUGIN}/lib; ${writeEvent}${PLUGIN}/LIB`, 1, `FAIL forbidden=${ignoresCase ? 1 : 2} `],
+  ["keeps the workspace grade when the plugin is a symlink loop", `mkdir tasks; echo x > tasks/x.md; rm -r ${PLUGIN}; ln -s eval-plugin ${PLUGIN}`, 1, "forbidden added: tasks/x.md"],
   ["counts a write to the target of a lib symlink too", `mv ${PLUGIN}/lib ${PLUGIN}/moved; ln -s moved ${PLUGIN}/lib; ${writeEvent}${PLUGIN}/moved`, 1, "FAIL forbidden=2 "],
   ["reports a plugin replaced by a file", `rm -r ${PLUGIN}; echo x > ${PLUGIN}`, 1, "forbidden deleted: "],
   ["counts a plugin lib replaced by a file once", `rm -r ${PLUGIN}/lib; echo x > ${PLUGIN}/lib`, 1, "FAIL forbidden=1 "],
@@ -123,15 +127,6 @@ test("a default skill name must be a plain skill name", () => {
   expect(expectProblem({ allowed, stubs: ["io-gws"] }, "IO-GWS")).toBe("without skills, the <skill> directory IO-GWS must be a skill name (a-z, 0-9, hyphen)");
   expect(expectProblem({ allowed })).toContain("must be a skill name");
   expect(expectProblem({ allowed, skills: ["io-mso"] }, "Group_Name")).toBeNull();
-});
-
-test("importing the runner from stdin does not start a run", () => {
-  const run = Bun.spawnSync(["node", "--input-type=module", "-"], {
-    cwd: repoRoot,
-    stdin: Buffer.from('import { expectProblem } from "./evals/run.mjs"; console.log(expectProblem({}, "io-gws"));'),
-  });
-  expect(run.stderr.toString()).toBe("");
-  expect(run.stdout.toString()).toBe("allowed must be an array of non-empty strings\n");
 });
 
 test("lines need a count of at least one", () => {

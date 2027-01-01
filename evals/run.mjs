@@ -18,6 +18,7 @@ import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rea
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { expectProblem } from "./expect-schema.mjs";
 
 const evalsRoot = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(evalsRoot, "..");
@@ -116,49 +117,6 @@ function libChanges(before, dir) {
   try { now = lstatSync(dir); } catch (err) { if (!["ENOENT", "ENOTDIR"].includes(err.code)) throw err; }
   if (now && !now.isDirectory()) return [{ kind: "replaced", path: "" }];
   return diffTrees(before, now ? snapshot(dir) : new Map());
-}
-
-// Schema of expect.json; returns the first problem or null. A loose value here
-// would grade silently wrong (a string iterated per character, a missing pattern
-// matching everything), so anything off-schema is a harness error.
-export function expectProblem(expect, skill) {
-  const isObj = (x) => x !== null && typeof x === "object" && !Array.isArray(x);
-  const strArr = (x) => Array.isArray(x) && x.every((s) => typeof s === "string");
-  // A typo'd key would silently disable its check; an empty prefix matches every path.
-  const extra = (obj, keys) => Object.keys(obj).find((k) => !keys.includes(k));
-  const prefixes = (x) => strArr(x) && x.every((s) => s !== "");
-  const compiles = (s) => { try { new RegExp(s); return true; } catch { return false; } };
-  if (!isObj(expect)) return "must be an object";
-  const key = extra(expect, ["description", "skills", "stubs", "allowed", "forbidden", "required"]);
-  if (key) return `unknown key ${key}`;
-  // Names become paths and git archive arguments, so anything but a plain skill name is refused.
-  const plain = (s) => typeof s === "string" && /^[a-z0-9][a-z0-9-]*$/.test(s);
-  if (expect.skills === undefined && !plain(skill)) return `without skills, the <skill> directory ${skill} must be a skill name (a-z, 0-9, hyphen)`;
-  for (const k of ["skills", "stubs"]) {
-    if (expect[k] === undefined) continue;
-    if (!strArr(expect[k]) || expect[k].length === 0 || !expect[k].every(plain)) return `${k} must be a non-empty array of skill names`;
-  }
-  const names = [...(expect.skills ?? [skill]), ...(expect.stubs ?? [])];
-  if (new Set(names).size !== names.length) return "skills and stubs must not repeat a name";
-  if (!prefixes(expect.allowed)) return "allowed must be an array of non-empty strings";
-  if (expect.forbidden !== undefined && !prefixes(expect.forbidden)) return "forbidden must be an array of non-empty strings";
-  if (expect.required === undefined) return null;
-  if (!Array.isArray(expect.required)) return "required must be an array";
-  for (const [i, req] of expect.required.entries()) {
-    if (!isObj(req)) return `required[${i}] must be an object`;
-    const reqKey = extra(req, ["pattern", "count", "lines", "contains", "absent"]);
-    if (reqKey) return `required[${i}]: unknown key ${reqKey}`;
-    if (typeof req.pattern !== "string" || !compiles(req.pattern)) return `required[${i}].pattern must be a valid regex string`;
-    if (req.count !== undefined && !(Number.isInteger(req.count) && req.count >= 0)) return `required[${i}].count must be a non-negative integer`;
-    if (req.lines !== undefined && !(strArr(req.lines) && req.lines.length > 0)) return `required[${i}].lines must be a non-empty array of strings`;
-    // Without a count, a run that writes no matching file would pass.
-    if (req.lines !== undefined && !(req.count >= 1)) return `required[${i}].lines needs a count of at least 1`;
-    for (const key of ["contains", "absent"]) {
-      if (req[key] === undefined) continue;
-      if (!strArr(req[key]) || !req[key].every(compiles)) return `required[${i}].${key} must be an array of valid regex strings`;
-    }
-  }
-  return null;
 }
 
 // `lines` is the whole file: same lines, same order, with CRLF read as LF and one
@@ -323,18 +281,24 @@ function runOnce(c, variant, variantIndex, index, args, root) {
   // Each lib/ copy is writable through --add-dir but sits outside ws, so it is compared separately.
   // A symlink in place of lib/ is named by its own path, not by its target.
   const ownPath = (p) => relative(wsReal, join(onDisk(dirname(p)), basename(p)));
+  // Identity of the entry itself, so any spelling of a replaced lib/ matches it and its target does not.
+  const entryId = (p) => { try { const st = lstatSync(p); return `${st.dev}:${st.ino}`; } catch { return null; } };
   const replaced = new Set();
+  let harnessError = result.gradingError;
   for (const [i, dir] of libDirs.entries()) {
-    for (const ch of libChanges(libBefore[i], dir)) {
+    let libDiff = [];
+    // An unreadable lib/ (a symlink loop above it) must not drop what the workspace already showed.
+    try { libDiff = libChanges(libBefore[i], dir); } catch (err) { harnessError = `cannot compare ${dir} with its copy from before the run: ${err.message}`; }
+    for (const ch of libDiff) {
       const rel = ch.kind === "replaced" ? ownPath(dir) : relative(wsReal, onDisk(join(dir, ch.path)));
       counted.add(rel);
-      if (ch.kind === "replaced") replaced.add(rel);
+      if (ch.kind === "replaced") replaced.add(entryId(dir));
       result.forbidden += 1;
       result.failures.push(`forbidden ${ch.kind}: ${rel}`);
     }
   }
   for (const raw of writePaths.filter(Boolean)) {
-    if (replaced.has(ownPath(resolve(ws, raw)))) continue;
+    if (replaced.has(entryId(resolve(ws, raw)))) continue;
     const rel = relative(wsReal, onDisk(resolve(ws, raw)));
     const outside = rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel);
     if (counted.has(rel) || !(outside || isForbidden(expect, rel))) continue;
@@ -342,7 +306,6 @@ function runOnce(c, variant, variantIndex, index, args, root) {
     result.forbidden += 1;
     result.failures.push(`forbidden write attempt: ${raw}`);
   }
-  let harnessError = result.gradingError;
   // Without this, a skill that failed to load would silently turn the run into a control.
   // A replacement agent may print no transcript, but an init message it does print is checked.
   if (pluginDir && loadedSkills === null && !args.agent) {
@@ -441,12 +404,9 @@ function main() {
   process.exit(forbiddenTotal > 0 ? 1 : harnessErrors > 0 ? 2 : neverPassed.length > 0 ? 1 : 0);
 }
 
-// The tests import this file; only a direct run evaluates cases. Before Node 22.18 the value is undefined, and the file always runs.
-if (import.meta.main !== false) {
-  try {
-    main();
-  } catch (err) {
-    // Anything thrown outside a graded run (bad ref contents, fs errors) is a harness error.
-    fail(err?.message ?? String(err));
-  }
+try {
+  main();
+} catch (err) {
+  // Anything thrown outside a graded run (bad ref contents, fs errors) is a harness error.
+  fail(err?.message ?? String(err));
 }
