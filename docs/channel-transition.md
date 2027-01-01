@@ -12,8 +12,8 @@ an MCP registration and a linked skill represent different availability.
 | io-mso | Configured Microsoft 365 CLI and account scope. Desktop event lookup and inbox exports still consume provider records. |
 | io-telegram | scripts/run.sh, scripts/auth.py and scripts/telegram_monitor.py for local setup and existing polling callers. |
 | io-kakao | scripts/kakao_send.py and the existing relay bus. The current owner alone enqueues confirmed text. No attachments. |
-| inbox-intake | Item templates, manifest and receipt schemas, source deduplication and configured staging hooks. |
-| inbox-process | Pending item schemas, desktop review, proposal-only inventory, approval gates and task extraction. The desktop still needs intake for selected drops. The production writer has not moved. |
+| inbox-intake | Manifest and receipt schemas, source deduplication and locked staging through `achan drop import` or `achan stage`. Intake resolves pending IDs after import or recovery. |
+| inbox-process | Desktop review and Apply stay with the desktop. Selected drops still need intake. Interactive filing uses `achan item plan` and approved `achan item apply` with `inbox.filing: live` in production. Close, reject and duplicate use the workspace's locked commands. Proposal-only inventory and task extraction keep their existing contracts. |
 
 Drafting consumes maru_task_candidates_v1 from either extractor. The PPTX
 and XLSX wrappers only read documents. Meeting source review remains read-only.

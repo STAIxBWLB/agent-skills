@@ -36,9 +36,9 @@ Review and task extraction keep their own contracts.
 
 1. Parse the request:
    - With an explicit selection, process only the listed pending IDs and
-     pending items returned by intake for the listed drops, new or matched
-     by receipt. Review each item ID once. A channel filter can
-     only narrow that set. If nothing qualifies, keep the result empty.
+     the pending IDs verified by `inbox-intake` for the listed drops after
+     import, recovery or receipt lookup. Review each item ID once. A channel
+     filter can only narrow that set. If nothing qualifies, keep the result empty.
    - Without a selection or inventory, select all pending items, limited to
      the matching manifest `channel` if an `inbox.channels` key was supplied.
    - `<channel> [context...]`: treat remaining words as processing context.
@@ -52,7 +52,8 @@ Review and task extraction keep their own contracts.
    step only. Wait for its receipt lookup before processing a matching
    pending item.
    In interactive channel intake or a pinned desktop review, stage selected
-   new drops through `inbox-intake` before reviewing their pending manifests.
+   drops through `inbox-intake`. Let intake resolve interrupted imports
+   before reviewing the verified pending items.
    Pass the review flag through to intake for copy-only staging in review mode.
    For a channel header without a selection, stage its configured drops.
    Never expand a selection of pending items to include drops. Skip staging
