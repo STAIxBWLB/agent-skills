@@ -60,8 +60,8 @@ format characters such as a byte order mark or zero-width joiner stop the
 script even in comments. The error reports the line number and suggests
 `--relay-root` without printing the line or workspace path.
 
-Check `--work` if the file is missing. If the file uses other YAML features
-or the folder is unset, verify the local synced folder and pass it with
-`--relay-root <folder>` to skip the file entirely. An empty or whitespace-only
-`--relay-root` stops the script before queueing. Selecting a folder grants
-no permission to send.
+Check `--work` if the file is missing or cannot be read. If the file uses
+other YAML features or the folder is unset, verify the local synced folder and
+pass it with `--relay-root <folder>` to skip the file entirely. An empty or
+whitespace-only `--relay-root` stops the script before queueing. Selecting a
+folder grants no permission to send.

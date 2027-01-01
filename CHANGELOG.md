@@ -4,6 +4,10 @@ All notable changes to Agent Skills and the historical skill bundle are document
 
 ## [Unreleased]
 
+### Fixed
+
+- The `io-kakao` send script now names the kind of error when it cannot read `workspace.config.yaml` and says to check `--work`. The Send section says to read the configuration reference before passing `--relay-root` or editing the file (#278).
+
 ## [0.5.2] - 2027-01-02
 
 ### Fixed
