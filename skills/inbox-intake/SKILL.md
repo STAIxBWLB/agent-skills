@@ -76,17 +76,15 @@ in a terminal location does not, even if its manifest still says `pending`.
 4. For a selected replay handle, go to step 6 in its originating copy. For
    Kakao, first make these checks there. A handle is not a message ID:
    identify a relay message by the `message.id` in its `kakao-msg/v1` envelope.
-   - Find the envelope of every recorded item that can be a relay message. An
-     item whose `kakao-msg/v1` file is available is one. Leave out another item
-     only if its manifest rules that out. Either `source.original_name` does,
-     such as `export.txt` or a PDF, or all three of these hold: `provider` is
-     `gws`, `mso` or `telegram`; `channel` differs from the one in the copy's
-     root `kakao.json`; `source.message_id` is set, does not start with
-     `sha256:` and is not a key of `evidence` in the state directory's
-     `kakao.json`.
+   - Find the envelope of every recorded item, except one that is clearly not a
+     relay message: its primary file has another schema, or
+     `source.original_name` rules it out, such as `export.txt` or a PDF. The
+     other manifest fields cannot rule it out, because a replay and a download
+     can look the same there.
    - If an envelope is missing, for example after cleanup, read a copy whose
-     SHA-256 matches the item's manifest. Without one, name the item, ask the
-     user for the filed copy and leave new relay handles unstaged.
+     SHA-256 matches the item's manifest. Without one, name the item and leave
+     new relay handles unstaged until the user provides the filed copy or
+     confirms that the item did not come from KakaoTalk.
    - Replay and drop imports need separate copies. An item came from a drop if
      the ID in its own key is the `message.id` of its envelope. If the copy
      holds such an item, report it and stop. The receipt's `source` is `drop`
@@ -109,13 +107,13 @@ in a terminal location does not, even if its manifest still says `pending`.
      directory's `kakao.json`. Its attachment cannot be matched to one date if
      the entry has `attachments`, another entry has the same `room_slug` and
      `id`, and a row of `bus/media/captured.jsonl` with that `room_slug` and
-     `message_id` is not marked `adopted`. Then report both dates from `days` in
-     the same `kakao.json` and ask the user to review the two records. The
-     answer does not make the handle stageable. Otherwise ask the user to check
-     that `window_days` in the copy's root `kakao.json` covers the message's
-     date, that `bus/` holds the message and the record of any attachment, and
-     that `intake/` holds the attached file, then to collect again and select a
-     listed handle.
+     `message_id` ends with a newline and is not marked `adopted`. Then report
+     both dates from `days` in the same `kakao.json` and ask the user to review
+     the two records. The answer does not make the handle stageable. Otherwise
+     ask the user to check that `window_days` in the copy's root `kakao.json`
+     covers the message's date, that `bus/` holds the message and the complete
+     record of any attachment, and that `intake/` holds the attached file, then
+     to collect again and select a listed handle.
    - For a listed new relay handle, compare `evidence[<handle>].id` with the
      `message.id` of every recorded envelope. Without a match, go to step 6. On
      a match, leave this handle unstaged and apply the date check below to the
