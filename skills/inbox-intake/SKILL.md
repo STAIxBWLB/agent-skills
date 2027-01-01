@@ -68,7 +68,10 @@ and stop. Only `achan` writes new intake receipts.
    ID (or its absence) and supporting files in the same order and roles.
    Expect `recovered` for that item. Stop and report any uncertain inputs,
    conflicting records, unexpected result or other unresolved link.
-5. If the dedupe key already exists in the ledger or a row identifies the
+5. For a Kakao envelope whose key matches, first compare its `sent_at` date
+   with that of the recorded item's envelope. If the dates differ or cannot be
+   compared, leave the drop in place, report the pair for user review and stop.
+   If the dedupe key already exists in the ledger or a row identifies the
    item, skip import. If a pending item has matching rows but none is an
    intake receipt, stop and report it. In a desktop review (`reviewFlow: true`),
    leave the drop in place without a second intake write. If a unique pending
