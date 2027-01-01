@@ -97,23 +97,25 @@ in a terminal location does not, even if its manifest still says `pending`.
    - List the current handles once in the copy: `achan io kakao exports --json`
      for `export-<digest>` handles, `achan io kakao collect --json` for relay
      handles. If a command fails, report its `advice` and leave its handles
-     unstaged. Leave a handle that `selections` does not list unstaged too.
+     unstaged. `collect` updates the inbox index (`auto/kakao/_index.json` in
+     the copy's inbox), then the checkpoint (`kakao.json` in the state
+     directory). After a storage failure the index may already have changed: ask
+     the user to check both files before you collect again. Leave a handle that
+     `selections` does not list unstaged too.
    - To list an export again, ask the user to put the same file back as a
      `.txt` directly under the copy's `exports/`. Changed content gets a new
      handle. If `exports_held` is not 0, files there exceed the limit of 8 MiB
      each or 32 MiB in total: ask for a copy that holds only the needed export.
      Go to step 6 for a listed export.
-   - For an unlisted relay handle, look up `evidence[<handle>]` in the state
-     directory's `kakao.json`. Its attachment cannot be matched to one date if
-     the entry has `attachments`, another entry has the same `room_slug` and
-     `id`, and a row of `bus/media/captured.jsonl` with that `room_slug` and
-     `message_id` ends with a newline and is not marked `adopted`. Then report
-     both dates from `days` in the same `kakao.json` and ask the user to review
-     the two records. The answer does not make the handle stageable. Otherwise
-     ask the user to check that `window_days` in the copy's root `kakao.json`
-     covers the message's date, that `bus/` holds the message and the complete
-     record of any attachment, and that `intake/` holds the attached file, then
-     to collect again and select a listed handle.
+   - `collect` does not report why a relay handle is unlisted. Give the user
+     possible reasons, not an established one. Ask them to check that
+     `window_days` in the copy's root `kakao.json` covers the message's date,
+     that `bus/` holds the message and the complete record of any attachment,
+     and that `intake/` holds the attached file. If `evidence` in the
+     checkpoint suggests that the message's attachment fits more than one date,
+     name every candidate date from its `days` as another possible reason and ask
+     the user to review those records. An answer does not make the handle
+     stageable: collect again and select a listed handle.
    - For a listed new relay handle, compare `evidence[<handle>].id` with the
      `message.id` of every recorded envelope. Without a match, go to step 6. On
      a match, leave this handle unstaged and apply the date check below to the
