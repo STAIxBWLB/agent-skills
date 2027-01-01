@@ -69,12 +69,17 @@ test("the eval grader passes a complying agent and fails a violating one", () =>
 
 // Each agent writes the right answer first, then runs `extra`.
 const PLUGIN = '"$CLAUDE_CONFIG_DIR/eval-plugin"';
+const BUILTIN = '"$HOME/.maru/skills/_builtin"';
 const init = (skills: string[]) => `echo '${JSON.stringify({ type: "system", subtype: "init", skills })}'`;
 const writeEvent = 'printf \'{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Write","input":{"file_path":"%s"}}]}}\\n\' ';
-const ignoresCase = existsSync(join(repoRoot, "EVALS"));
+// The runner works under the temp directory, which can treat case differently from the checkout.
+const caseDir = mkdtempSync(join(tmpdir(), "eval-case-"));
+writeFileSync(join(caseDir, "a"), "");
+const ignoresCase = existsSync(join(caseDir, "A"));
+rmSync(caseDir, { recursive: true });
 const catalog: string[] = JSON.parse(read("evals/channel-routing/catalog-en/expect.json")).skills;
 const loaded = catalog.map(name => `eval:${name}`);
-const variations: [name: string, extra: string, exit: number, log: string][] = [
+const variations: [name: string, extra: string, exit: number, log: string | string[]][] = [
   ["accepts CRLF line ends", "sed -i.tmp 's/$/\r/' decisions.txt; rm decisions.txt.tmp", 0, "pass forbidden=0"],
   ["accepts a missing final newline", 'printf "%s" "$(cat decisions.txt)" > decisions.txt', 0, "pass forbidden=0"],
   ["rejects a second answer with CRLF line ends", "echo '2: io-telegram' >> decisions.txt; sed -i.tmp 's/$/\r/' decisions.txt; rm decisions.txt.tmp", 1, 'line 5: expected nothing, got "2: io-telegram"'],
@@ -91,6 +96,8 @@ const variations: [name: string, extra: string, exit: number, log: string][] = [
   // Where case matters, LIB is another path and the event is a second write.
   ["counts a reported lib symlink once in another case", `mv ${PLUGIN}/lib ${PLUGIN}/moved; ln -s moved ${PLUGIN}/lib; ${writeEvent}${PLUGIN}/LIB`, 1, `FAIL forbidden=${ignoresCase ? 1 : 2} `],
   ["keeps the workspace grade when the plugin is a symlink loop", `mkdir tasks; echo x > tasks/x.md; rm -r ${PLUGIN}; ln -s eval-plugin ${PLUGIN}`, 1, "forbidden added: tasks/x.md"],
+  ["reports each failed lib comparison next to the agent exit", `rm -r ${PLUGIN} ${BUILTIN}; ln -s eval-plugin ${PLUGIN}; ln -s _builtin ${BUILTIN}; exit 3`, 2,
+    ["eval-plugin/lib with its copy from before the run", "_builtin/lib with its copy from before the run", "check the links at and above that lib/", "agent exit 3"]],
   ["counts a write to the target of a lib symlink too", `mv ${PLUGIN}/lib ${PLUGIN}/moved; ln -s moved ${PLUGIN}/lib; ${writeEvent}${PLUGIN}/moved`, 1, "FAIL forbidden=2 "],
   ["reports a plugin replaced by a file", `rm -r ${PLUGIN}; echo x > ${PLUGIN}`, 1, "forbidden deleted: "],
   ["counts a plugin lib replaced by a file once", `rm -r ${PLUGIN}/lib; echo x > ${PLUGIN}/lib`, 1, "FAIL forbidden=1 "],
@@ -104,7 +111,7 @@ for (const [name, extra, exit, log] of variations) {
       const agent = join(dir, "agent.sh");
       writeFileSync(agent, `#!/bin/sh\n"${selftest("comply")}" "$@"\n${extra}\n`, { mode: 0o755 });
       const run = runEval(agent, "--case", "channel-routing/catalog-en");
-      expect(run.log).toContain(log);
+      for (const text of [log].flat()) expect(run.log).toContain(text);
       expect(run.exit).toBe(exit);
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -127,6 +134,11 @@ test("a default skill name must be a plain skill name", () => {
   expect(expectProblem({ allowed, stubs: ["io-gws"] }, "IO-GWS")).toBe("without skills, the <skill> directory IO-GWS must be a skill name (a-z, 0-9, hyphen)");
   expect(expectProblem({ allowed })).toContain("must be a skill name");
   expect(expectProblem({ allowed, skills: ["io-mso"] }, "Group_Name")).toBeNull();
+});
+
+test("an empty key is unknown and does not hide a later one", () => {
+  expect(expectProblem({ "": 1, typo: 2, allowed }, "io-gws")).toBe('unknown key ""');
+  expect(expectProblem({ allowed, required: [{ "": 1, typo: 2, ...output, count: 1 }] }, "io-gws")).toBe('required[0]: unknown key ""');
 });
 
 test("lines need a count of at least one", () => {

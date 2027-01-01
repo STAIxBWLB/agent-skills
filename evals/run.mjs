@@ -288,7 +288,11 @@ function runOnce(c, variant, variantIndex, index, args, root) {
   for (const [i, dir] of libDirs.entries()) {
     let libDiff = [];
     // An unreadable lib/ (a symlink loop above it) must not drop what the workspace already showed.
-    try { libDiff = libChanges(libBefore[i], dir); } catch (err) { harnessError = `cannot compare ${dir} with its copy from before the run: ${err.message}`; }
+    try { libDiff = libChanges(libBefore[i], dir); } catch (err) {
+      harnessError = `cannot compare ${dir} with its copy from before the run: ${err.message}; check the links at and above that lib/`;
+      // Listed here because a later harness error replaces this one.
+      result.failures.push(harnessError);
+    }
     for (const ch of libDiff) {
       const rel = ch.kind === "replaced" ? ownPath(dir) : relative(wsReal, onDisk(join(dir, ch.path)));
       counted.add(rel);
@@ -317,7 +321,7 @@ function runOnce(c, variant, variantIndex, index, args, root) {
   }
   if (resultError) harnessError = resultError;
   if (proc.status !== 0) harnessError = `agent exit ${proc.status ?? proc.signal ?? proc.error?.code}`;
-  if (harnessError) result.failures.push(harnessError);
+  if (harnessError && !result.failures.includes(harnessError)) result.failures.push(harnessError);
   result.pass = result.failures.length === 0;
   writeFileSync(join(scratch, "grade.json"), `${JSON.stringify({ changes, ...result, seconds, cost, skillUsed }, null, 2)}\n`);
   return { ...result, seconds, cost, skillUsed, scratch, harnessError };

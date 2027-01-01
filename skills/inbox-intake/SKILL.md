@@ -42,6 +42,14 @@ for the same `item_id` as the intake receipt. Check the channel and dedupe key
 against the manifest even if the legacy row omits them. Report conflicts
 and stop. Only `achan` writes new intake receipts.
 
+Look up a native ID in receipts and manifests as both `<provider>:<id>` and
+the bare `<id>` that older records hold. A bare key matches only a record with
+the same provider. If that record names no provider, or another provider on the
+same channel, leave the drop in place, report the pair for user review and stop.
+`achan` does not match a bare ID that contains `:`, such as the `sha256:` ID of
+a Kakao relay message. If only that form matches, never import or stage the
+drop, even to recover a receipt.
+
 1. Identify the root source channel from the user request, file path, or
    connector result. If the channel is absent from config, stop and show the
    missing channel key.
@@ -68,7 +76,7 @@ and stop. Only `achan` writes new intake receipts.
    ID (or its absence) and supporting files in the same order and roles.
    Expect `recovered` for that item. Stop and report any uncertain inputs,
    conflicting records, unexpected result or other unresolved link.
-5. For a Kakao envelope whose key matches, first compare its `sent_at` date
+5. For a Kakao envelope whose key matches in either form, first compare its `sent_at` date
    with that of the recorded item's envelope. If the dates differ or cannot be
    compared, leave the drop in place, report the pair for user review and stop.
    Once the user has confirmed that this pair is a duplicate, continue below.
