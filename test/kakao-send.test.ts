@@ -25,7 +25,7 @@ for (const [value, folder] of [
       expect(run.stderr.toString()).toBe("");
       expect(run.exitCode).toBe(0);
       const queued = readdirSync(base, { recursive: true }).map(String).filter(file => file.endsWith(".json"));
-      expect(queued.map(file => dirname(file))).toEqual([`${folder}/outbox/pending`]);
+      expect(queued.map(file => dirname(file))).toEqual([join(folder, "outbox", "pending")]);
     } finally {
       rmSync(base, { recursive: true, force: true });
     }
