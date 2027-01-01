@@ -4,6 +4,10 @@ All notable changes to Agent Skills and the historical skill bundle are document
 
 ## [Unreleased]
 
+### Fixed
+
+- The `business-unit-lifecycle` commands and the `share-outbox` and `io-telegram` wrappers now suppress Python bytecode writes. This prevents new `__pycache__` directories in the installed package from causing `store-integrity` failures in `asuite doctor` (#273).
+
 ## [0.5.1] - 2027-01-01
 
 ### Changed
