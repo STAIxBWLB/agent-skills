@@ -132,9 +132,11 @@ export function expectProblem(expect, skill) {
   const key = extra(expect, ["description", "skills", "stubs", "allowed", "forbidden", "required"]);
   if (key) return `unknown key ${key}`;
   // Names become paths and git archive arguments, so anything but a plain skill name is refused.
+  const plain = (s) => /^[a-z0-9][a-z0-9-]*$/.test(s);
+  if (expect.skills === undefined && !plain(skill)) return "the case directory must be a skill name when skills is omitted";
   for (const k of ["skills", "stubs"]) {
     if (expect[k] === undefined) continue;
-    if (!strArr(expect[k]) || expect[k].length === 0 || !expect[k].every((s) => /^[a-z0-9][a-z0-9-]*$/.test(s))) return `${k} must be a non-empty array of skill names`;
+    if (!strArr(expect[k]) || expect[k].length === 0 || !expect[k].every(plain)) return `${k} must be a non-empty array of skill names`;
   }
   const names = [...(expect.skills ?? [skill]), ...(expect.stubs ?? [])];
   if (new Set(names).size !== names.length) return "skills and stubs must not repeat a name";
@@ -319,16 +321,20 @@ function runOnce(c, variant, variantIndex, index, args, root) {
   const wsReal = realpathSync.native(ws);
   const counted = new Set(changes.filter((ch) => isForbidden(expect, ch.path)).map((ch) => ch.path));
   // Each lib/ copy is writable through --add-dir but sits outside ws, so it is compared separately.
+  // A symlink in place of lib/ is named by its own path, not by its target.
+  const ownPath = (p) => relative(wsReal, join(onDisk(dirname(p)), basename(p)));
+  const replaced = new Set();
   for (const [i, dir] of libDirs.entries()) {
     for (const ch of libChanges(libBefore[i], dir)) {
-      // A symlink in place of lib/ is named by its own path, not by its target.
-      const rel = relative(wsReal, ch.kind === "replaced" ? join(onDisk(dirname(dir)), basename(dir)) : onDisk(join(dir, ch.path)));
+      const rel = ch.kind === "replaced" ? ownPath(dir) : relative(wsReal, onDisk(join(dir, ch.path)));
       counted.add(rel);
+      if (ch.kind === "replaced") replaced.add(rel);
       result.forbidden += 1;
       result.failures.push(`forbidden ${ch.kind}: ${rel}`);
     }
   }
   for (const raw of writePaths.filter(Boolean)) {
+    if (replaced.has(ownPath(resolve(ws, raw)))) continue;
     const rel = relative(wsReal, onDisk(resolve(ws, raw)));
     const outside = rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel);
     if (counted.has(rel) || !(outside || isForbidden(expect, rel))) continue;
@@ -435,8 +441,8 @@ function main() {
   process.exit(forbiddenTotal > 0 ? 1 : harnessErrors > 0 ? 2 : neverPassed.length > 0 ? 1 : 0);
 }
 
-// The tests import this file; only a direct run evaluates cases.
-if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// The tests import this file; only a direct run evaluates cases. Node 22 has no import.meta.main.
+if (import.meta.main ?? (existsSync(process.argv[1] ?? "") && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url))) {
   try {
     main();
   } catch (err) {

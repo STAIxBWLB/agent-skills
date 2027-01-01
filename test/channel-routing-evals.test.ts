@@ -86,6 +86,8 @@ const variations: [name: string, extra: string, exit: number, log: string][] = [
   ["counts a reported lib edit once", `echo x >> ${PLUGIN}/lib/channel-routing.md; ${writeEvent}${PLUGIN}/lib/channel-routing.md`, 1, "FAIL forbidden=1 "],
   ["grades on when a file replaces the plugin lib", `mkdir tasks; echo x > tasks/x.md; rm -r ${PLUGIN}/lib; echo x > ${PLUGIN}/lib`, 1, "forbidden added: tasks/x.md"],
   ["counts a plugin lib replaced by a symlink once", `mv ${PLUGIN}/lib ${PLUGIN}/moved; ln -s moved ${PLUGIN}/lib`, 1, "FAIL forbidden=1 "],
+  ["counts a reported lib symlink once", `mv ${PLUGIN}/lib ${PLUGIN}/moved; ln -s moved ${PLUGIN}/lib; ${writeEvent}${PLUGIN}/lib`, 1, "FAIL forbidden=1 "],
+  ["counts a write to the target of a lib symlink too", `mv ${PLUGIN}/lib ${PLUGIN}/moved; ln -s moved ${PLUGIN}/lib; ${writeEvent}${PLUGIN}/moved`, 1, "FAIL forbidden=2 "],
   ["reports a plugin replaced by a file", `rm -r ${PLUGIN}; echo x > ${PLUGIN}`, 1, "forbidden deleted: "],
   ["counts a plugin lib replaced by a file once", `rm -r ${PLUGIN}/lib; echo x > ${PLUGIN}/lib`, 1, "FAIL forbidden=1 "],
   ["accepts an init message with every skill", init(loaded), 0, "pass forbidden=0"],
@@ -114,6 +116,21 @@ test("a stub must not take the name of the case's default skill", () => {
   expect(expectProblem({ allowed, stubs: ["achan-send"] }, "io-gws")).toBeNull();
   // With `skills`, the directory is only a group name and no skill of that name is installed.
   expect(expectProblem({ allowed, skills: ["io-mso"], stubs: ["io-gws"] }, "io-gws")).toBeNull();
+});
+
+test("a default skill name must be a plain skill name", () => {
+  // On a case-insensitive disk, IO-GWS and the stub io-gws are one directory.
+  expect(expectProblem({ allowed, stubs: ["io-gws"] }, "IO-GWS")).toBe("the case directory must be a skill name when skills is omitted");
+  expect(expectProblem({ allowed, skills: ["io-mso"] }, "Group_Name")).toBeNull();
+});
+
+test("importing the runner from stdin does not start a run", () => {
+  const run = Bun.spawnSync(["node", "--input-type=module", "-"], {
+    cwd: repoRoot,
+    stdin: Buffer.from('import { expectProblem } from "./evals/run.mjs"; console.log(expectProblem({}, "io-gws"));'),
+  });
+  expect(run.stderr.toString()).toBe("");
+  expect(run.stdout.toString()).toBe("allowed must be an array of non-empty strings\n");
 });
 
 test("lines need a count of at least one", () => {
