@@ -32,6 +32,7 @@ for (const [value, folder] of [
   ["'Project #1/relay'", "Project #1/relay"],
   ['"Project #1/relay" # the "old" one', "Project #1/relay"],
   ['"relay" # note', "relay"],
+  ['" relay "', " relay "],
   ["relay # note", "relay"],
   ["relay#1", "relay#1"],
   ["relay", "relay"],
@@ -132,10 +133,17 @@ for (const [name, config, line] of [
   });
 }
 
+const emptyOverride = "--relay-root is empty. Specify a folder path.";
+const missingFolder = "set io.providers.kakao.relay_root or use --relay-root.";
+
 for (const [name, config, args, message] of [
   ["missing file", null, [], "workspace.config.yaml was not found under --work. Check --work or use --relay-root."],
-  ["empty override", valid, ["--relay-root", ""], "--relay-root is empty. Specify a folder path."],
-  ["empty folder", prefix + " ''", [], "set io.providers.kakao.relay_root or use --relay-root."],
+  ["empty override", valid, ["--relay-root", ""], emptyOverride],
+  ["space-only override", valid, ["--relay-root", " "], emptyOverride],
+  ["whitespace-only override with tab", valid, ["--relay-root", " \t "], emptyOverride],
+  ["empty folder", prefix + " ''", [], missingFolder],
+  ["single-quoted blank folder", prefix + " ' '", [], missingFolder],
+  ["double-quoted blank folder", prefix + ' " "', [], missingFolder],
 ] as const) {
   test(`a configuration error (${name}) gives recovery instructions without queueing`, () => {
     const run = runWithConfig(config, ...args);
