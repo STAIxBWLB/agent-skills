@@ -4,6 +4,8 @@ All notable changes to Agent Skills and the historical skill bundle are document
 
 ## [Unreleased]
 
+## [0.5.2] - 2027-01-02
+
 ### Fixed
 
 - The `io-kakao` send script now refuses some previously accepted YAML files to prevent queueing in the wrong folder. Check the reported line or pass the verified synced folder with `--relay-root` to skip the file (#276).
