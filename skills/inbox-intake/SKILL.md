@@ -24,7 +24,9 @@ skill does not summarize, route, extract tasks, or write to a vault.
 4. Use the configured inbox root. Default layout:
    - `drop/<channel>/` for channel-root or connector drop aliases
    - `items/pending/` for new normalized items
-   - `items/done/`, `items/failed/`, `items/duplicate/` for terminal states
+   - `items/done/`, `items/failed/`, `items/duplicate/`, `items/rejected/` for
+     terminal states. Maru instead moves rejected items to `rejected/` beside
+     the inbox root, in a folder per channel when the channel is known
    - `_state/index.jsonl` for local receipts
    - `manifest.yaml`, `raw/`, `extracted.md`, `summary.md`, and `route.md`
      names come from `inbox.naming`
@@ -42,10 +44,10 @@ for the same `item_id` as the intake receipt. Check the channel and dedupe key
 against the manifest even if the legacy row omits them. Report conflicts
 and stop. Only `achan` writes new intake receipts.
 
-Look up a native ID in the ledger and in the pending and terminal manifests, as
-both `<provider>:<id>` and the bare `<id>` that older records hold. Join a
-matching manifest to its rows by item ID, since older rows can lack the key. A
-bare key matches only a record with the same provider. If that record names no
+Look up a native ID in the ledger and in the manifests of every pending and
+terminal location above, as both `<provider>:<id>` and the bare `<id>` that
+older records hold. Join a matching manifest to its rows by item ID, since older
+rows can lack the key. A bare key matches only a record with the same provider. If that record names no
 provider, or another provider on the same channel, leave the drop in place,
 report the pair for user review and stop. `achan` does not match a bare ID that
 contains `:`, such as the `sha256:` ID of a Kakao relay message. If only that
@@ -118,10 +120,11 @@ or recovery.
      `sha256:<digest>` for an `export-<digest>` handle.
 7. Read the successful command's JSON `outcome`. A single-file import returns
    only this field. Staging also omits the item ID and path.
-   - `duplicate` or `replayed` created nothing. For a Kakao envelope, make the
-     step 4 date check on a match it has not covered, since another intake can
-     register the key after the lookup. Then check existing receipts as in
-     step 5. If `replayed` mail has no match for `<provider>:<identity>`,
+   For a Kakao envelope with any outcome but `imported`, first make the step 4
+   date check on a match it has not covered, since another intake can register
+   the key after the lookup.
+   - `duplicate` or `replayed` created nothing. Check existing receipts as
+     in step 5. If `replayed` mail has no match for `<provider>:<identity>`,
      report that the message may already be recorded under another mail key.
      Stop if unresolved. Never retry under a new identity.
    - `imported` created a pending item and receipt. `recovered` restored the
