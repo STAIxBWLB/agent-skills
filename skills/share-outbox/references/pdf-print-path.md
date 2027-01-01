@@ -18,6 +18,9 @@ Run the bundled script through `scripts/run.sh` using the resolution order in
   <src.md> -o <tmp>/<stem>.pdf [--title "문서 제목"]
 ```
 
+- If your code imports `md_to_pdf_chrome.py` as a module, run it through
+  `<skill>/scripts/run.sh` or `python3 -B` to keep `__pycache__` out of the
+  installed skill.
 - Google Chrome is preferred by direct installed-app path, before PATH
   candidates. This keeps the Chrome-first route working when a Homebrew
   `chromium` shim is stale. Override with `--chrome <bin>` or `CHROME_BIN`.
