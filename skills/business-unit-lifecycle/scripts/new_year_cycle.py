@@ -13,6 +13,8 @@ import argparse
 import sys
 from pathlib import Path
 
+sys.dont_write_bytecode = True  # Keep the installed skill tree unchanged.
+
 from lifecycle_common import (
     DOMAIN_RE,
     SLUG_RE,

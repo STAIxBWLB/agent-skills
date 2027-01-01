@@ -64,4 +64,5 @@ case "$PYTHON" in
     fi
     ;;
 esac
+export PYTHONDONTWRITEBYTECODE=1
 exec "$PYTHON" "$@"

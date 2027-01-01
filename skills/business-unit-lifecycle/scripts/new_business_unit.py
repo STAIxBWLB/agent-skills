@@ -19,6 +19,8 @@ import sys
 from datetime import date
 from pathlib import Path
 
+sys.dont_write_bytecode = True  # Keep the installed skill tree unchanged.
+
 from lifecycle_common import (
     CATEGORIES,
     CYCLE_STAGES,
