@@ -121,6 +121,9 @@ in a terminal location does not, even if its manifest still says `pending`.
      too. The output does not say which handle a count affects, so say that it
      is unknown.
      - `malformed`: rows of `bus/media/captured.jsonl` cannot be read.
+     - `pending`: the last row of that file has no newline at its end, so it was
+       not read, even if it looks complete. Ask for a fully synced copy before
+       collecting again.
      - `over_budget`: a file did not fit in what was left of the scan limit.
        Suggest a smaller isolated copy that holds only the needed files, and
        keep the originals.
